@@ -8,7 +8,7 @@ All R code can be found in the `Analyses` folder. These scripts reproduce all ma
 
 ## Data
 
-The `Data` folder contains three datasets:
+The `data` folder contains three datasets:
 
 1. `BAC_data_w_phylo.csv` — raw amplicon sequencing data together with the taxonomic classification of all groups studied.
 2. `BAC_data.csv` — raw amplicon sequencing data without taxonomic information.
