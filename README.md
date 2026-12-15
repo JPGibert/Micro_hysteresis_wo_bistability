@@ -1,6 +1,6 @@
 # Gibert et al. 202X
 
-Code and data repository for Gibert et al. 202X.
+Code and data repository for Gibert, Leitão, Johnson & Hunt 202X, "Hysteresis does not require alternative stable states in a temperature-driven microbial community"
 
 ## Analyses
 
