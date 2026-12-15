@@ -1,9 +1,11 @@
-setwd("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/New_Analyses")
-
-#For bacteria analyses only:
-load("my_workspace_multivar_taxonomy_ANEW_2.RData")
-#save.image(file = "my_workspace_multivar_taxonomy.RData")
-#save.image(file = "my_workspace_multivar_taxonomy_ANEW_2.RData")
+		###################################################################################################
+		##### Code for: Hysteresis does not require alternative stable states in a temperature-driven #####
+		#####								microbial community 									  #####
+		#####							Jean P. Gibert from 2022-26 								  #####	
+		###################################################################################################
+		
+		
+#setwd("PATH")
 
 # Core Tidyverse Packages
 library(tidyverse)   # Includes dplyr, ggplot2, magrittr, etc.
@@ -54,17 +56,11 @@ library(circular)	 # Circular plots and data representations
 
 library(nleqslv)
 
+## JUMP TO L-137 IF DATA ALREADY COMPILED!
+## OTHERWISE RUN CODE BELOW
 
-## JUMP TO L-137!
-## NOT NEEDED, ONLY IF DATA NEEDS TO BE RECOMPILED>
-
-## Prep data and make full dataset containing Laby, Fungi and Bacteria
-
-
-##################################################################################################
-## DATA PREPPING
-
-BAC <- 130
+## Prep data and make full dataset containing Bacteria
+BAC <- 130 ## Initial number of bacterial OTUs to be considered
 
 bac_data <- read.csv("BAC_data.csv")[1:BAC, ] %>%
   t() %>%
@@ -96,10 +92,8 @@ master_data <- merge(env_data, bac_data,by="PICO.")	%>%
 master_data <- as.data.frame(sapply(master_data,as.numeric))
 head(master_data)
 
-
-##################################################################################################
-## TAXONOMY DATA
-
+#######################################################################
+# TAXONOMY DATA
 #Add taxonomy
 bac_tax <- read.csv("BAC_data_w_phylo.csv") %>%
 			as.data.frame() %>%
@@ -128,22 +122,18 @@ colnames(bac_taxonomy) <- c("OTU",colnames(bac_taxonomy)[-1])
 
 
 ###-----------------------------------------------------------------------------------------##
-###-----------------------------------------------------------------------------------------##
-### -----------------------  INTERACTIONS VS ENVIRONMENTAL DRIVERS  ------------------------## 
-###-----------------------------------------------------------------------------------------##
+### ---------------------------------------   ANALYSES  ------------------------------------## 
 ###-----------------------------------------------------------------------------------------##
 
 
 ### ----------------------------------------------
-## 1) COMMUNITY DYNAMICS
+## 	COMMUNITY DYNAMICS
 ### ----------------------------------------------
 
 #colnames(bac_taxonomy)[1] <- "OTU"
 head(master_data)
 
-# -------------------------------
 # Alpha diversity metrics
-
 # Species richness: number of OTUs with abundance > 0
 # Shannon diversity: using vegan's diversity() function
 species_cols <- grep("^OTU_", colnames(master_data), value = TRUE)
@@ -151,10 +141,8 @@ df <- master_data %>%
   mutate(richness = rowSums(select(., all_of(species_cols)) > 0),
          shannon = diversity(select(., all_of(species_cols)), index = "shannon"))
 
-# -------------------------------
 # Community change over time (including NMDS for preliminary unconstrained ordination first)
-
-# 3a. Plot community composition as a stacked area plot over time
+# Community composition as a stacked area plot over time
 ## For OTUs
 otu_cols <- species_cols
 df_long <- df %>%
@@ -203,7 +191,8 @@ time_series_class <- ggplot(df_long_plot, aes(x = time, y = Relative_Abnd, fill 
   labs(title = "Community Composition Over Time",
        x = "Time", y = "OTU Abundance")
 
-# 3b. NMDS ordination to visualize overall community changes
+# NMDS ordination to visualize overall community changes
+# Create a community matrix using only the OTU columns
 
 # New dataset for NMDS that also has Shannon diversity and species richness
 otu_data <- df %>% select(all_of(otu_cols)) 			
@@ -265,12 +254,12 @@ summary(lm(NMDS1~mean_abundance, data=nmds_species2))
 ###---------------------------------------------------------------------------------
 ## MAP NMDS CHANGE on the time series
 
-## redefines df_long to ensure proper shannon and richness 
+## redefine df_long to ensure proper shannon and richness 
 df_long <- df %>%
   pivot_longer(cols = all_of(otu_cols), names_to = "OTU", values_to = "Abundance") %>%
   merge(bac_taxonomy, by="OTU") %>%
-  filter(!Class %in% c("Chloroplast")) %>%  ## GETS RID OF Chloroplasts
-  filter(OTU != "OTU_1")  %>%				## GETS RID OF Mitochondria
+  filter(!Class %in% c("Chloroplast")) %>%  ## GET RID OF Chloroplasts
+  filter(OTU != "OTU_1")  %>%				## GET RID OF Mitochondria
   group_by(time) %>%
   mutate(Relative_Abnd = Abundance / sum(Abundance, na.rm = TRUE)) %>%
   ungroup()
@@ -279,12 +268,13 @@ df_joined <- df %>%
   left_join(nmds_scores %>% select(time, NMDS1, NMDS2), by = "time") %>%
   select(time, NMDS1, NMDS2, richness, shannon, Temp, SiO4, Chloro, NH4) 
 
-##4.a db-RDA For hypothesis testing later AND ordination now that shifts in composition confirmed by NMDS
+##db-RDA For hypothesis testing later AND ordination now that shifts in composition confirmed by NMDS
 # Create Bray–Curtis distance matrix from species/OTU data
 otu_dist <- vegdist(otu_data, method = "bray")
 
 # db-RDA with environmental variables
 dbrda_model <- capscale(otu_dist ~ Temp + SiO4 + Chloro + NH4, data = df_joined)
+anova.cca(dbrda_model) #model significant at the 0.01 level
 
 # Extract sample scores for constrained axis CAP1
 dbrda_scores <- as.data.frame(scores(dbrda_model, display = "sites")) 
@@ -294,9 +284,10 @@ plot(log(df_long$Abundance)[which(log(df_long$Abundance)>0)])
 
 mean(log(df_long$Abundance)[which(log(df_long$Abundance)>0)])
 
-#############
-### FIG 1
-#############
+
+#---------------------------------------------------------------
+#----------- FIG 1
+#---------------------------------------------------------------
 
 # Define common x breaks
 x_breaks <- c(0, 51, 102, 153)
@@ -328,38 +319,37 @@ p_area <- ggplot(df_order_week, aes(x = time, y = Abundance, fill = Order)) +
   ) +
   guides(fill = guide_legend(ncol = 5))
 
-## LOG of SUM of abundances 
-#df_order_week <- df_long %>%
-#  group_by(time, Order) %>%
-#  summarise(
-#    Abundance = sum(Abundance, na.rm = TRUE),
-#    .groups = "drop"
-#  ) %>%
-#  mutate(
-#    Abundance = log(Abundance + 1)
-#  )
+## LOG of SUM of abundances
+df_order_week <- df_long %>%
+  group_by(time, Order) %>%
+  summarise(
+    Abundance = sum(Abundance, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    Abundance = log(Abundance + 1)
+  )
 
-#p_area <- ggplot(df_order_week, aes(x = time, y = Abundance, fill = Order)) +
-#  geom_area(position = "stack") +
-#  theme_minimal() +
-#  labs(x = "Time", y = "ln(OTU Density + 1)") +
-#  scale_x_continuous(breaks = x_breaks, limits = c(0, 153)) +
-#  theme(
-#    legend.position = "bottom",
-#    legend.background = element_rect(fill = "white", color = NA),
-#    legend.key.height = unit(0.3, "cm"),
-#    legend.key.width  = unit(0.3, "cm"),
-#    legend.text = element_text(size = 8),
-#    legend.title = NULL,
-#    legend.spacing.y = unit(0.1, "cm"),
-#    panel.grid = element_blank(),
-#    axis.line = element_line(),
-#    axis.ticks = element_line()
-#  ) +
-#  guides(fill = guide_legend(ncol = 5))
+p_area <- ggplot(df_order_week, aes(x = time, y = Abundance, fill = Order)) +
+  geom_area(position = "stack") +
+  theme_minimal() +
+  labs(x = "Time", y = "ln(OTU Density + 1)") +
+  scale_x_continuous(breaks = x_breaks, limits = c(0, 153)) +
+  theme(
+    legend.position = "bottom",
+    legend.background = element_rect(fill = "white", color = NA),
+    legend.key.height = unit(0.3, "cm"),
+    legend.key.width  = unit(0.3, "cm"),
+    legend.text = element_text(size = 8),
+    legend.title = NULL,
+    legend.spacing.y = unit(0.1, "cm"),
+    panel.grid = element_blank(),
+    axis.line = element_line(),
+    axis.ticks = element_line()
+  ) +
+  guides(fill = guide_legend(ncol = 5))
 
 ### SUM of log abundances
-
 df_order_week_logtotal <- df_long %>%
   group_by(time, Order) %>%
   summarise(
@@ -499,7 +489,7 @@ p_temp <- ggplot(df_long, aes(x = time, y = Temp)) +
 Fig1 <- (p_temp / p_richness / p_shannon / p_cap1 / p_area) + 
   plot_layout(height = c(1,1,1,1,3))
 
-#ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_1/Fig1.pdf", #Fig1,width = 6, height = 8, units = "in")    
+##ggsave("PATH", Fig1,width = 6, height = 8, units = "in")    
 
 
 # ---------------------------------------------------------------------------------------------
@@ -515,19 +505,17 @@ dbrda_model <- capscale(otu_dist ~ Temp + log(SiO4) + log(Chloro) + log(NH4), da
 df_joined %>% ggplot(aes(time,Chloro))+
 			geom_point()
 
-
 # Sample scores for constrained axis CAP1
 dbrda_scores <- as.data.frame(scores(dbrda_model, display = "sites"))
 df_joined$CAP1 <- dbrda_scores$CAP1
 df_joined$CAP2 <- dbrda_scores$CAP2
 
-# Extract biplot scores (environmental variable loadings)
+# Biplot scores (environmental variable loadings)
 bp_scores <- as.data.frame(scores(dbrda_model, display = "bp"))
 bp_scores$var <- rownames(bp_scores)
 
-# We keep only the variables that will be arrows
+# From variables to arrows
 bp_subset <- subset(bp_scores, var %in% c("Temp","log(SiO4)", "log(Chloro)", "log(NH4)"))
-
 
 # Full model: Temp + nutrients
 full <- capscale(otu_dist ~ Temp + SiO4 + Chloro + NH4, data = df_joined)
@@ -558,14 +546,13 @@ var_table$Percent <- round(100 * var_table$Variance / total_variance, 2)
 print(var_table)
 
 # Venn-style variance partitioning plot
+# Create a model list and run varpart
 partition <- varpart(otu_dist,
                      ~ Temp,
                      ~ SiO4 + Chloro + NH4,
                      data = df_joined)
 
 # Plot the partitioning
-#pdf("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_S1_S2/Fig_S2.pdf", width = 6, height = 6)
-
 plot(partition, bg = c("skyblue", "orange"),
      Xnames = c("Temp", "Nutrients"),
      id.size = 1.5, lwd = 2, cex = 1.2,
@@ -573,7 +560,8 @@ plot(partition, bg = c("skyblue", "orange"),
 
 dev.off()
 
-#ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_S1_S2/Fig_S2.pdf", part_plot,width = 9, height = 6, units = "in")
+##ggsave("PATH", part_plot,width = 9, height = 6, units = "in")
+
 
 ## Plot RDA
 otu_dist <- vegdist(otu_data, method = "bray")
@@ -627,8 +615,7 @@ Fig1 <- (p_temp / p_richness / p_shannon / p_cap1 / p_area) +
 pdbrda <- (p_dbrda+(p_nh4/p_sio4/p_chloro) +
   plot_layout(width = c(2,1)))
 
-#ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_S1.pdf", pdbrda,width = 9, height = 6, units = "in")
-
+##ggsave("PATH", pdbrda,width = 9, height = 6, units = "in")
 
 ## CAP1 vs TEMP (NOW DEALING WITH THE ACTUAL DYNAMICS)
 assembly_diss <- ggplot(df_joined, aes(x = Temp, y = CAP1)) +
@@ -655,11 +642,12 @@ modCAP1Temp <- lm(CAP1 ~ Temp, data=df_joined)
 summary(modCAP1Temp)
 
 
-#######################################################
-## DYNAMICAL AND SPECTRAL BEHAVIOR OF THE COMMUNITY
-#######################################################
+
+# ------------------------------------------------------
+# DYNAMICAL AND SPECTRAL BEHAVIOR OF THE COMMUNITY
+# ------------------------------------------------------
  
-## 1) Brief characterization of the dynamics
+## 1) Characterization of the dynamics
 
 # Richness changes with community structure and temperature
 richness_v_CAP1 <- ggplot(df_joined, aes(x = richness, y = CAP1)) +
@@ -697,7 +685,7 @@ df_smooth_rich_CAP <- df_joined %>%
 
 ## Inset to show direction of movement (lag of 2)
 
-# We keep every 4th row
+# Keep every 4th row
 df_subsampled <- df_smooth_rich_CAP %>% 
   slice(seq(1, n(), by = 2))
 
@@ -727,6 +715,7 @@ richness_v_CAP1_smooth  <- ggplot(df_subsampled, aes(x = richness_sm, y = CAP1_s
 combined_plot <- richness_v_CAP1 +
   inset_element(richness_v_CAP1_smooth, 
                 left = 0.01, bottom = 0.20, right = 0.50, top = 0.70)
+
 
 ## Richness vs Temperature (not in main text)
 richness_v_CAP12 <- ggplot(df_joined, aes(x = CAP1, y = richness)) +
@@ -771,9 +760,7 @@ df_smooth_derivs <- df_joined %>%
 
 ## How strong is the coupling between change in temperature and change in CAP1?
 summary(lm(dCAP1_dt ~ dTemp_dt+Temp, data=df_smooth_derivs))
-## HIGHLY significant, SLOPE=0.09, so 100 times smaller then 1 to 1 non-standardized (tempo and CAP in different scales)
 summary(lm(scale(dCAP1_dt) ~ scale(dTemp_dt), data=df_smooth_derivs))
-## SLOPE = 0.79 when variables are rescaled
 
 # Plot 1: dCAP1/dt vs dTemp/dt
 p1 <- ggplot(df_smooth_derivs, aes(x = dTemp_dt, y = dCAP1_dt)) +
@@ -898,16 +885,17 @@ deriv_2_combined <- p1 +
   inset_element(deriv_CAP1_deriv_Temp_smooth , 
                 left = 0.00, bottom = 0.7, right = 0.42, top = 1)
 
+#--------------------------------------------------------------------------------------
+#			FIG 2, Compositional dynamics and derivatives
 
-#############################################################################
-## Compositional dynamics and derivatives
 
 Fig2 <- (assembly_diss+richness_v_CAP12) / (deriv_1_combined + deriv_2_combined)
+##ggsave("PATH", Fig2,width = 11, height = 8, units = "in")
 
-#ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_2/Fig_2_NEW.pdf", Fig2,width = 11, height = 8, units = "in")
+#--------------------------------------------------------------------------------------
 
-##############################################################################
-## Compare Richness vs Temp and Richness vs CAP1
+## PLOTS
+assembly_diss + p1 + combined_plot
 
 ptest2 <- ggplot(df_smooth_derivs, aes(x = Temp, y = richness)) +
   geom_point(aes(size=richness, color=Temp)) +
@@ -931,14 +919,15 @@ ptest2 <- ggplot(df_smooth_derivs, aes(x = Temp, y = richness)) +
     		axis.ticks = element_line(color = "black")
   	)
 
-## Plot
+
 ptest2 + richness_v_CAP12
 
 
-####################################################################################
+##------------------------------------------------------------------------------------------
 ## SPECTRAL ANALYSIS AND WHO IS DOING WHAT?
+##------------------------------------------------------------------------------------------
 
-# Select species columns (all OTU_* columns)
+# Get species columns (all OTU_* columns)
 species_dat2 <- df[, c("Temp",otu_cols)]
 
 # Color Palette
@@ -946,7 +935,7 @@ vars <- colnames(species_dat2)
 slopes <- numeric(length(vars))
 spectra_list <- list()  # ← ADD THIS LINE
 
-# Loop over variables and collect spectra + log-log data
+# Looping over variables to collect spectra + log-log data
 for (i in seq_along(vars)) {
   var_name <- vars[i]
   sp <- stats::spectrum(master_data[[var_name]], plot = FALSE)
@@ -969,9 +958,10 @@ for (i in seq_along(vars)) {
   )
 }
 
-# Combine all into one data.frame
+# All into one data.frame
 spectra_df <- do.call(rbind, spectra_list)
 
+# Plot Spec Density v Frequency
 fourier <- ggplot() +
   geom_line( data = subset(spectra_df, type == "OTU"), aes(x = log_freq, y = log_spec, group = variable), color = "black", alpha = 0.05, linewidth = 0.6, show.legend = FALSE) +
   geom_line( data = subset(spectra_df, type == "Temperature"), aes(x = log_freq, y = log_spec, group = variable), color = "red", alpha = 0.3, linewidth = 0.6, show.legend = FALSE) +
@@ -1003,7 +993,7 @@ slopes <- spectra_df$slope %>% unique()
 ## Plot distribution of alpha coefficients in spectral analysis
 temp_slope <- slopes[1]
 
-# Prepare slope data
+# Slope data
 slope_df <- data.frame(
   slope = slopes[-1]  # OTU slopes only
 )
@@ -1044,11 +1034,11 @@ final_plot <- fourier +
                 align_to = "panel")
 
 
-#######################################################################
+##-------------------------------------------------------------------------------
 ### WAVELET ANALYSIS TO DETECT :
-	# 1) TEMPORALLY VARIABLE DYNAMICS
+	# 1) Temporally variable dynamics
 	# 2) Cluster of species with similar dynamics
-	# 3) temperature entrainmement.
+	# 3) Do OTUs follow Temp?
 
 species_long <- species_dat2 %>%
   mutate(time = row_number()) %>%
@@ -1069,7 +1059,6 @@ tseries <- ggplot(species_long, aes(x = time, y = Abundance, color = OTU, group 
     legend.spacing.y = unit(0.05, "cm")
   ) +
   guides(color = guide_legend(ncol = 2))
-
 
 ## 1) TEMP AND OTU_2
 ## Check wavelet analysis for first OTU
@@ -1321,52 +1310,28 @@ p_otu_otu2 <- ggplot(df_long, aes(x = time)) +
     axis.ticks = element_line()
   )
   
-###############################################################  
+##------------------------------------------------------------------------------------
 ### SPECTRAL BEHAVIOR AND PERIODIC DYNAMICAL BEHAVIOR FIGURE
 
 Fig_S4 <- final_plot + (wav1/wav2/wav3) + (p_temp_otu/p_otu_otu/p_otu_otu2) +
   plot_layout(width = c(3,1,2))
 
-#ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_S4/Fig_S4_NEW.pdf", Fig_S4,width = 9, height = 5, units = "in")
+##ggsave("PATH", Fig_S4,width = 9, height = 5, units = "in")
 
-
-############################################################### 
-### CLUSTERS ARE ONLY FOUND BELOW SO THIS SECTION CANNOT BE RAN WITHOUT RUNNING WHAT COMES NEXT
-head(top50_abund)
-clus1 <- top50_abund %>% filter(cluster==1) %>% 
-			group_by(OTU, cluster) %>%
-			dplyr::summarize(mean_abun=as.numeric(mean(abundance))) %>%
-			arrange(desc(mean_abun))
-
-clus2 <- top50_abund %>% filter(cluster==2)%>% 
-			group_by(OTU, cluster) %>% 
-			dplyr::summarize(mean_abun=mean(abundance)) %>%
-			arrange(desc(mean_abun))
-			
-clus3 <- top50_abund %>% filter(cluster==3)%>% 
-			group_by(OTU, cluster) %>%
-			dplyr::summarize(mean_abun=mean(abundance)) %>%
-			arrange(desc(mean_abun))
-
-# Rank-abundance curves (time-averaged)
-plot(clus1$mean_abun, type="b")
-points(clus2$mean_abun, type="b", col="red")
-points(clus3$mean_abun, type="b", col="blue")
-
-
+##--------------------------------------------------------------------------------------
 
 ###---------------------------------------------------------------------------
-## Run wavelet for each species against wach other and with temperature
-
+## Wavelet for each species against wach other and with temperature
+# Temp, time, OTU_1, OTU_2, ..., OTU_n.
 df <- species_dat2
 otu_names <- names(df)[grep("^OTU_", names(df))]
 
-# For debugging we use the first 2 OTUs:
-otus <- otu_names[1:106]
-temp <- df$Temp
-time <- df$time
+# FOR debugging only, with first 2 OTUs:
+#otus <- otu_names[1:106]
+#temp <- df$Temp
+#time <- df$time
 
-# We define period bands (in weeks)
+# Defining three timescales: short, medium, long (in weeks, as specified)
 period_bands <- list(
   short  = c(1, 18),
   medium = c(18, 36),
@@ -1375,38 +1340,38 @@ period_bands <- list(
 
 # Function to compute summary statistics from a wtc object:
 summarize_coherence <- function(wtc_obj, period_bands) {
-  # Reshape the 'rsq' vector into a matrix:
+  # 'rsq' vector into a matrix:
   n_periods <- length(wtc_obj$period)  # e.g., 57
   n_times   <- length(wtc_obj$t)         # e.g., 151
-  # 'rsq' is the squared coherence; we use it as our coherence measure.
+  # 'rsq' is the squared coherence; we use it as metric of coherence
   coherence_mat <- matrix(wtc_obj$rsq, nrow = n_periods, ncol = n_times)
   phase_mat     <- matrix(wtc_obj$phase, nrow = n_periods, ncol = n_times)
   
-  # Compute average coherence in each period band:
+  # Average coherence in each period band:
   band_means <- map(period_bands, function(band) {
     idx <- which(wtc_obj$period >= band[1] & wtc_obj$period <= band[2])
     if (length(idx) == 0) return(NA_real_)
     mean(coherence_mat[idx, ], na.rm = TRUE)
   })
   
-  # Compute overall phase stability (circular standard deviation) over all bins:
+  # Overall phase stability (circular standard deviation) over all bins
   overall_phase_sd <- sd.circular(circular(as.vector(phase_mat)), na.rm = TRUE)
   
   c(unlist(band_means), phase_stability = overall_phase_sd)
 }
 
-# Initialize cores for parallel processing 
+# Core init for parallel processing 
 n_cores <- parallel::detectCores() - 1
 cl <- makeCluster(n_cores)
 registerDoParallel(cl)
 
-# Parallel loop over OTUs (debugging with first 2 OTUs)
+# Parallel loop over OTUs 
 results <- foreach(i = seq_along(otus), .combine = bind_rows, 
                    .packages = c("biwavelet", "tibble", "dplyr", "purrr", "circular")) %dopar% {
   otu_i <- otus[i]
   x1 <- cbind(time, df[[otu_i]])
   
-  # Wavelet coherence with temperature:
+  # Wavelet coherence with temp
   x2 <- cbind(time, temp)
   wtc_temp <- wtc(x1, x2)
   temp_stats <- summarize_coherence(wtc_temp, period_bands)
@@ -1444,11 +1409,11 @@ results <- results %>% mutate(delta_short = temp_short_coh - inter_otu_short,
 							delta_medium = temp_medium_coh - inter_otu_medium,
  							delta_long = temp_long_coh - inter_otu_long) 
 				
-##Merge with Fourier alpha results for PCA
+# Merge with Fourier alpha results for PCA
 FA_data <- data.frame(OTU=vars[-1], fourier_alpha=slopes[-1]) 
 results <- results %>% left_join(FA_data)
 
-# Print the full results table
+# Full results table
 print(results, n = Inf, width = Inf)
 
 # Histogram of delta values across periods
@@ -1493,7 +1458,6 @@ plot_list <- list(
 
 plot_list$short + plot_list$medium + plot_list$long
 
-
 combined_plot2 <- ggplot(results, aes(label = OTU)) + # Base ggplot call, OTU label is common
   # Layer for Short-Term data
   geom_point(aes(x = inter_otu_short, y = temp_short_coh, color = "Short"), size = 2) +
@@ -1513,38 +1477,29 @@ combined_plot2 <- ggplot(results, aes(label = OTU)) + # Base ggplot call, OTU la
   coord_cartesian(xlim = c(0, 1), ylim = c(0, 1)) +
   theme_classic() +
   
-  # Manually define the colors and labels for the legend
+  # Manual def of colors and labels for the legend
   scale_color_manual(
     name = "Term", # Legend title
     values = c("Short" = "steelblue", "Medium" = "darkorange", "Long" = "forestgreen"),
     labels = c("Short" = "Short-Term", "Medium" = "Medium-Term", "Long" = "Long-Term")
   )
 
-
-## RESULTS SUGGEST THAT:
-# 1) high coherence with temperature and high OTU coherence go together 
-# 2) At long temporal scales, most organisms coherent with temperature (more dots above the 1-to-1)
-# 3) At medium temporal scales, most organisms coherent with other OTUs, but still lots coherent with Temp (more below than above the one-to-one)
-# 4) At short timescales, 50% of organisms more coherent with temp and OTUs, but magnitude of coherence smaller than at medium or long scales
-
-############################################################################
+##----------------------------------------------------------------------------------------
 ## PCA on dynamical groups 
-# Load necessary libraries
 
-# Select relevant numeric columns for PCA
+# Relevant columns for PCA
 pca_data <- results %>%
   select(temp_short_coh, temp_medium_coh, temp_long_coh,
          inter_otu_short, inter_otu_medium, inter_otu_long,
          delta_short, delta_medium, delta_long,
          fourier_alpha)
 
-# Perform PCA (scale = TRUE standardizes variables)
+# PCA (scale = TRUE standardizes variables)
 pca_res <- prcomp(pca_data, scale. = TRUE)
 
-# Show variance explained by each PC
 summary(pca_res)
 
-# Scree plot: variance explained by each PC
+# Scree plot
 fviz_eig(pca_res, addlabels = TRUE, barfill = "skyblue", linecolor = "black") +
   theme_minimal() +
   labs(title = "PCA: Variance Explained by Principal Components")
@@ -1553,24 +1508,23 @@ fviz_eig(pca_res, addlabels = TRUE, barfill = "skyblue", linecolor = "black") +
 pca_coords <- as_tibble(pca_res$x) %>%
   mutate(OTU = results$OTU)
 
-# Pull PCA coordinates 
-pca_input <- pca_coords[, 1:4]  # Use PC1–PC3
+pca_input <- pca_coords[, 1:4]  # Use PC1–PC4
 
 ### K-means clustering
 ## Testing for number of clusters needed
 # 1. Elbow method (WSS: within-cluster sum of squares)
 fviz_nbclust(pca_input, kmeans, method = "wss") +
-  ggtitle("Elbow Method for Optimal Clusters") ## 3-4
+  ggtitle("Elbow Method for Optimal Clusters") 
 
 # 2. Silhouette method
 fviz_nbclust(pca_input, kmeans, method = "silhouette") +
-  ggtitle("Silhouette Score for Optimal Clusters") #2
+  ggtitle("Silhouette Score for Optimal Clusters") 
 
 # 3. Gap statistic (more computationally expensive)
 set.seed(126)
 gap_stat <- clusGap(pca_input, FUN = kmeans, nstart = 25, K.max = 10, B = 100)
 fviz_gap_stat(gap_stat) +
-  ggtitle("Gap Statistic for Optimal Clusters") #1?
+  ggtitle("Gap Statistic for Optimal Clusters")
 
 # K-means clustering on PC1 and PC2
 set.seed(126)
@@ -1583,13 +1537,11 @@ pc1_var <- round(explained_var[1], 1)
 pc2_var <- round(explained_var[2], 1)
 df_long %>% head()
 
-# Make sure cluster is a factor with fixed levels
+# Cluster as factor with fixed levels
 pca_coords$cluster <- factor(pca_coords$cluster)
 cluster_levels <- levels(pca_coords$cluster)
 
-# Generate ggplot2 default palette using correct cluster order
-#cluster_colors <- setNames(hue_pal()(length(cluster_levels)), cluster_levels)
-
+# Default palette 
 cluster_colors <- c(
   "1" = "#F8766D",  # soft coral
   "3" = "#619CFF",  # bright sky blue
@@ -1604,12 +1556,14 @@ loadings <- loadings %>%
 
 # Plot PCA with loadings as arrows
 dyn_pca_plot <- ggplot(pca_coords, aes(x = PC1, y = PC2, color = cluster)) +
-  geom_point(size = 5) +  
-  #geom_text(aes(label = OTU), vjust = -1.2, size = 4.5) +  
+  geom_point(size = 5) +  # Increased point size
+  #geom_text(aes(label = OTU), vjust = -1.2, size = 4.5) +  # Increased text size
   geom_segment(data = loadings,
                aes(x = 0, y = 0, xend = xend, yend = yend),
                arrow = grid::arrow(length = unit(0.25, "cm")),
                color = "black") +
+                 # Repelled labels for arrows
+    # Repelled labels only
   geom_text_repel(data = loadings,
                   aes(x = xend, y = yend, label = Variable),
                   color = "black", size = 4,
@@ -1673,7 +1627,6 @@ PC3_plot <- ggplot(pca_coords, aes(x = PC1, y = PC2, color = cluster)) +
 
 
 ### Map onto CAP1 vs temp plot!
-
 #Get species
 top50_otus <- pca_coords$OTU
 otu_clusters <- pca_coords %>% select(OTU, cluster)
@@ -1684,7 +1637,7 @@ top50_abund <- species_dat2 %>%
   pivot_longer(-time, names_to = "OTU", values_to = "abundance") %>%
   left_join(otu_clusters, by = "OTU")
 
-# Compute dominant cluster for each time point
+# Dominant cluster for each time point
 dominant_cluster_by_time <- top50_abund %>%
   group_by(time, cluster) %>%
   summarise(total_cluster_abund = sum(abundance), .groups = "drop") %>%
@@ -1696,7 +1649,7 @@ dominant_cluster_by_time <- top50_abund %>%
 df_joined_clustered <- df_joined %>%
   left_join(dominant_cluster_by_time, by = "time")
 
-# Plot CAP1 vs Temp, color by dominant PCA cluster
+# Plot CAP1 vs Temp, colored by dominant PCA cluster
 assembly_diss_clustered <- ggplot(df_joined_clustered, aes(x = Temp, y = CAP1, color = cluster)) +
   geom_segment(aes(xend = lead(Temp), yend = lead(CAP1)), 
                arrow = grid::arrow(type = "closed", length = unit(0.4, "cm")),
@@ -1718,7 +1671,6 @@ assembly_diss_clustered <- ggplot(df_joined_clustered, aes(x = Temp, y = CAP1, c
 
 df_joined_clustered %>% select(Temp) %>% min
 
-
 ## PROPPORTIONAL ABUNDANCES ACROSS TEMPERATURES
 # Calculate proportional abundance of each cluster at each time point
 cluster_prop_by_time <- top50_abund %>%
@@ -1728,7 +1680,7 @@ cluster_prop_by_time <- top50_abund %>%
   mutate(prop = total_abund / sum(total_abund)) %>%
   ungroup()
 
-# Adds temperature for each time point
+# Add temperature 
 cluster_prop_by_time_temp <- cluster_prop_by_time %>%
   left_join(
     df_joined_clustered %>% 
@@ -1737,7 +1689,7 @@ cluster_prop_by_time_temp <- cluster_prop_by_time %>%
     by = "time"
   )
 
-# Bins temperature and average cluster proportions within each temperature bin
+# Temperature bins for average cluster proportions within each temperature bin
 df_binned <- cluster_prop_by_time_temp %>%
   mutate(temp_bin = cut(Temp, breaks = seq(floor(min(Temp)), ceiling(max(Temp)), by = 2))) %>%
   group_by(temp_bin, cluster) %>%
@@ -1746,14 +1698,14 @@ df_binned <- cluster_prop_by_time_temp %>%
   mutate(prop = prop / sum(prop)) %>%
   ungroup()
 
-# Extracts numeric upper bound for bin labels
+# Upper bound for bin labels
 df_binned$temp_bin_upper <- as.numeric(gsub(".*,\\s*([0-9.]+)]", "\\1", as.character(df_binned$temp_bin)))
 
 # Stacking order: blue bottom, green middle, red top
 df_binned <- df_binned %>%
   mutate(cluster = factor(cluster, levels = c("3", "2", "1")))
 
-# Plot stacked bar chart with proportions
+# Stacked bar chart with proportions
 p_cluster_bar <- ggplot(df_binned, aes(x = factor(temp_bin_upper), y = prop, fill = cluster)) +
   geom_col(width = 0.9, color = NA) +
   scale_fill_manual(
@@ -1774,16 +1726,16 @@ p_cluster_bar <- ggplot(df_binned, aes(x = factor(temp_bin_upper), y = prop, fil
 
 p_cluster_bar
 
-##-------------
-# Combine plots of the community dynamics, dominant groups and types of groups side by side
+##------------------------------------------------------------------------------------------------------------
+# FIG 3: Combine plots of the community dynamics, dominant groups and types of groups side by side
 Fig_3 <- dyn_pca_plot + assembly_diss_clustered + p_cluster_bar
 
-#ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_3/Fig_3_NEW.pdf", Fig_3,width = 18, height = 5, units = "in")
-##-------------
+ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_3/Fig_3_NEW.pdf", Fig_3,width = 18, height = 5, units = "in")
+##-------------------------------------------------------------------------------------------------------------
 
 
 ###-------------------------------------------------------------------------
-## Tests possible phylogenetic specificity among clusters:
+## Test of phylogenetic signal among clusters
 otu_taxonomy <- df_long %>%
   select(OTU, Kingdom, Phylum, Class, Order, Family, Genus, Species) %>%
   distinct()
@@ -1822,7 +1774,7 @@ dyn_pca_plot_tax <- ggplot(pca_annotated, aes(x = PC1, y = PC2, color = Class)) 
   )
 
 
-## Does taxonomy distribute differentially in PC space?? YES at multiple levels
+## Does taxonomy distribute differentially in PC space?? ONLY AT LOW LEVEL TAXONOMY (Order, Family)
 # Prepare the PCA coordinate matrix and the grouping variable
 pca_matrix <- pca_annotated %>% select(PC1, PC2) %>% as.matrix()
 phylum_group <- pca_annotated$Phylum
@@ -1843,9 +1795,10 @@ family_group <- pca_annotated$Family
 perm_mod_family <- adonis2(pca_matrix ~ family_group, method = "euclidean", permutations = 3000)
 print(perm_mod_family) #SIGNIFICANT EFFECTS OF FAMILY
 
+
 ## box plots
-# Set taxonomic level (MANUALLY, NEEDS TO CHANGE "Order", "Phylum", etc.)
-tax_level <- "Family"  
+# Set taxonomic level
+tax_level <- "Family"  # Needs to change to "Order", "Phylum", etc. depending on level of analysis
 
 # Convert sym for tidy eval
 tax_sym <- rlang::sym(tax_level)
@@ -1877,7 +1830,6 @@ boxplot_pc1_fam <- ggplot(
     fill = tax_level
   )
 
-
 # Boxplot for PC2 by Family
 boxplot_pc2_phyl <- ggplot(pca_annotated, aes(x = !!tax_sym, y = PC2, fill = !!tax_sym)) +
   geom_boxplot(color = "black", outlier.shape = NA, alpha = 0.7) +
@@ -1898,8 +1850,7 @@ boxplot_pc2_phyl <- ggplot(pca_annotated, aes(x = !!tax_sym, y = PC2, fill = !!t
     fill = tax_level
   )
 
-
-# PLOT
+# PLOT FIG S3
 combined_pc1_plot <-
   (boxplot_pc1_phyl + boxplot_pc1_class) /
   (boxplot_pc1_order + boxplot_pc1_fam) +
@@ -1907,28 +1858,27 @@ combined_pc1_plot <-
     theme(legend.position = "none")
 
 # Save to PDF
-#ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_S3/Fig_S3.pdf", combined_pc1_plot,width = 10, height = 10, units = "in")
+ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_S3/Fig_S3.pdf", combined_pc1_plot,width = 10, height = 10, units = "in")
 
 ## Do clusters differ in taxonomy? YES for all tax resolutions
 pca_df <- pca_annotated %>%
   filter(Order != "")
 
-# 2. Count OTUs per cluster and phylum
+# Count OTUs per cluster and phylum
 family_long <- pca_df %>%
   dplyr::count(OTU, cluster, Order)
 
-# 3. Wide format: each phylum is a column
+# Wide format: each phylum is a column
 family_matrix <- family_long %>%
   pivot_wider(names_from = Order, values_from = n, values_fill = 0)
 
-# 4. Separate cluster group and phylum counts
+# Cluster group and phylum counts
 cluster_group <- family_matrix$cluster
 family_counts <- family_matrix %>% select(-OTU, -cluster)
 
-# 5. Run PERMANOVA
+# Run PERMANOVA
 perm_mod <- vegan::adonis2(family_counts ~ cluster_group, method = "bray", permutations = 3000)
 
-# 6. See the result
 print(perm_mod)
 
 
@@ -2002,13 +1952,12 @@ Fig_3d <- order_plot
 
 Fig_3d <- (dyn_pca_plot + assembly_diss_clustered) / (p_cluster_bar + order_plot)
 
-ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_3/Fig_3d.pdf", Fig_3d,
-       width = 10, height = 10, units = "in")
+##ggsave("PATH", Fig_3d, width = 10, height = 10, units = "in")
 
 ###---------------------------------------------------------------------------
 ### Boxplots of richness and diversity across clusters
 
-# Creates boxplots
+# Boxplots
 rich <- ggplot(df_joined_clustered, aes(x = factor(cluster), y = richness, fill = factor(cluster))) +
   geom_boxplot(color = "black") +
   scale_fill_manual(values = cluster_colors) +
@@ -2035,7 +1984,7 @@ div <- ggplot(df_joined_clustered, aes(x = factor(cluster), y = shannon, fill = 
   ) +
   ylab("Shannon Diversity")
 
-# Display both plots side by side
+# Plots side by side
 library(patchwork)
 div + rich
 
@@ -2072,13 +2021,17 @@ dyn2 <- ggplot(cluster_dynamics, aes(x = time, y = cluster_abundance, color = cl
   theme_minimal()
 
 
-############-------------------------------------------------------------------------
+##---------------------------------------------------------------------------------------------------
+##
 ## Bayesian approach to find parameter estimates for model fitting
+##
+##---------------------------------------------------------------------------------------------------
 
-#NOTE: While frequentist approaches such as ridge or MMLR require either a common design matrix across species or separate, independently fitted models, the Bayesian multivariate regression framework allows for species-specific predictors within a jointly estimated model. This retains the ecological structure—each species responding to its own set of pairwise interactions—while enabling partial pooling, shared priors, and integrated uncertainty estimation across the system.
+#While frequentist approaches such as ridge or MMLR require either a common design matrix across species or separate, independently fitted models, the Bayesian multivariate regression framework allows for species-specific predictors within a jointly estimated model. This retains the ecological structure—each species responding to its own set of pairwise interactions—while enabling partial pooling, shared priors, and integrated uncertainty estimation across the system.
 
 
-# Data prep
+# Data Prepping
+# Pivot wide: one row per time with columns N1-N4
 wide_data <- cluster_dynamics %>%
   select(time, cluster, cluster_abundance, Temp) %>%
   pivot_wider(names_from = cluster, values_from = cluster_abundance,
@@ -2094,7 +2047,7 @@ dN_dt_noisy <- apply(species_data, 2, function(x) {
   grad(func = approxfun(time_vector, x, rule = 2), x = time_vector)
 }) #not for use, just for comparison.
 
-# Smoothing using spline which is penalized for overfitting.
+# Smoothing using spline which is penalized for overfitting
 N_data <- sapply(species_data, function(x) {
   smooth.spline(time_vector, x, spar=0.6)$y
 }) 
@@ -2105,11 +2058,26 @@ dN_dt <- sapply(species_data, function(x) {
 }) #Fits smooth spline (which is penalized for overfitting), then uses fit to predict dN/dt
 
 # Check smoothed data
-par(mfrow=c(1,2))
-matplot(time_vector, cbind(N_data[, 2],species_data[,2]), type = "l",
-        col = c("black", "red", "blue"), ylab = "Value",
-        main = "Smoothed")
-legend("topright", legend = c("N1", "N2", "N3"), col = c("black", "red", "blue"))
+par(mfrow=c(1,3))
+summer_smooth <- matplot(time_vector, cbind(N_data[, 1],species_data[,1]), type = "l",
+        col = c("black", "red"), lwd = c(3,1.5), lty = c(1,2),
+        ylab = "dN/dt",xlab="Time (weeks)",
+        main = "Summer", cex.lab = 1.5, cex.axis = 1.4, cex.main = 1.8)
+
+core_smooth <- matplot(time_vector, cbind(N_data[, 2],species_data[,2]), type = "l",
+        col = c("black", "red"), lwd = c(3,1.5), lty = c(1,2),
+        ylab = "dN/dt",xlab="Time (weeks)",
+        main = "Core", cex.lab = 1.5, cex.axis = 1.4, cex.main = 1.8)
+
+winter_smooth <- matplot(time_vector, cbind(N_data[, 3],species_data[,3]), type = "l",
+        col = c("black", "red"), lwd = c(3,1.5), lty = c(1,2),
+        ylab = "dN/dt",xlab="Time (weeks)",
+        main = "Winter", cex.lab = 1.5, cex.axis = 1.4, cex.main = 1.8)
+
+legend("topright", legend = c("Smoothed", "Data"),
+       col = c("black", "red"), lwd = c(3,1.5), lty = c(1,2),
+       bty = "n", cex = 1.3)
+
 
 ## Compare smoothed vs non-smoothed
 par(mfrow=c(1,2))
@@ -2123,13 +2091,14 @@ matplot(time_vector, cbind(dN_dt_noisy[, 1],dN_dt_noisy[, 2],dN_dt_noisy[, 3]), 
         main = "Raw")
 legend("topright", legend = c("N1", "N2", "N3"), col = c("black", "red", "blue"))
 
+
 species_data <- species_data
 species_names <- colnames(species_data)
 num_species <- length(species_data)
 num_time_steps <- nrow(species_data)
 
-#library(brms)
-# Step 3: Prepare modeling data frame
+
+# Prep modeling data frame
 bayes_df <- tibble(
   time = time_vector,
   Temp = wide_data$Temp,
@@ -2162,8 +2131,7 @@ temp_sds <- c(summary(lm_N1)$coefficients[4],
 			summary(lm_N2)$coefficients[4],
 			summary(lm_N3)$coefficients[4]) 
 
-
-## Sometimes need to reload for model to take priors
+## IMPORTANT: Sometimes need to reload
 library(tidyverse)
 library(brms)
 
@@ -2184,8 +2152,7 @@ bayes_df <- tibble(
 ) %>% 
   filter(if_all(c(Temp, Temp_lag, dN1, dN2, dN3, N1, N2, N3, N1_lag, N2_lag, N3_lag), ~ !is.na(.)))
 
-
-# STANDARDIZE VARIABLES FOR INTERPRETATION (CAN'T BE USED FOR ODE FITTING LATER)
+# STANDARDIZE VARIABLES FOR INTERPRETATION 
 bayes_df <- bayes_df %>%
   mutate(
     across(c(Temp, N1, N2, N3, dN1, dN2, dN3),
@@ -2314,8 +2281,8 @@ priors_full_lag <- c(
 #get_prior(f1_full + f2_full + f3_full + set_rescor(FALSE), data = bayes_df)
 prior_summary(fit_temp)
 
-# Step 7: Fit model
-num_cores <- parallel::detectCores() - 1
+# Model fit
+num_cores <- parallel::detectCores() - 1 ## (in parallel)
 
 fit_full <- brm(
   f1_full + f2_full + f3_full + set_rescor(TRUE), 
@@ -2329,6 +2296,7 @@ fit_full <- brm(
   control = list(max_treedepth = 15)
 )
 
+## Nonrescaled model to obtain parameters for ODE fitting not required for statistical model for Fig 3
 # fit_full_nonrescaled <- brm( #requires using non-rescaled data
   # f1_full + f2_full + f3_full + set_rescor(TRUE), 
   # data = bayes_df,
@@ -2382,7 +2350,6 @@ summary(fit_full)
 ## Analyze and compare models
 
 ## 1) FULL MODEL (TEMP+INTERACTIONS)
-# Step 8: Summarize and plot
 summary(fit_full)
 plot(fit_full)
 
@@ -2391,13 +2358,13 @@ fitted_vals <- as.data.frame(fitted(fit_full))  # Ensure it's a data frame
 num_responses <- 4
 response_names <- c("dN1", "dN2", "dN3")
 
-# Create long-format prediction frame
+# Long-format prediction frame
 pred_long <- data.frame(time = bayes_df$time)
 
-# Find the Estimate columns from the fitted object
+# Estimate columns from the fitted object
 estimate_cols <- grep("^Estimate", colnames(fitted_vals), value = TRUE)
 
-# Assign each Estimate column to the corresponding species response
+# Match column to the corresponding species response
 for (i in seq_along(response_names)) {
   pred_long[[response_names[i]]] <- fitted_vals[[estimate_cols[i]]]
 }
@@ -2430,12 +2397,12 @@ print(bayes_r2_vals)
 # Extract fixed effects with proper CI column names
 coef_summary <- as.data.frame(fixef(fit_full, summary = TRUE, probs = c(0.025, 0.975)))
 
-# Define species and initialize A matrix
+# Species and initialize A matrix
 species <- c("N1", "N2", "N3")
 A_sig <- matrix(0, nrow = 3, ncol = 3)
 rownames(A_sig) <- colnames(A_sig) <- species
 
-# 3. Populate only significant interaction terms (95% CI does not cross zero)
+# Populate only significant interaction terms (95% CI does not cross zero)
 for (i in seq_along(species)) {
   for (j in seq_along(species)) {
     param_name <- paste0("d", species[i], "_", species[j])
@@ -2458,12 +2425,12 @@ pheatmap(A_sig,
          display_numbers = TRUE,
          main = "Signed Interaction Matrix")
 
-# Convert to long format and filter non-zero
+# Long format and filter non-zero
 edge_df <- as.data.frame(as.table(A_sig)) %>%
   filter(Freq != 0) %>%
   rename(from = Var1, to = Var2, weight = Freq)
 
-# Create graph object
+# Graph object
 g <- graph_from_data_frame(edge_df, directed = TRUE)
 
 # Plot network
@@ -2486,7 +2453,6 @@ graphplot <- ggraph(g, layout = "sugiyama") +  # Causal/directional layout
 
 #----------------------------
 ## 2) TEMP ONLY MODEL
-# Summarize and plot
 summary(fit_temp)
 plot(fit_temp)
 
@@ -2495,13 +2461,13 @@ fitted_vals <- as.data.frame(fitted(fit_temp))  # Ensure it's a data frame
 num_responses <- 4
 response_names <- c("dN1", "dN2", "dN3")
 
-# Create long-format prediction frame
+# Long-format prediction frame
 pred_long <- data.frame(time = bayes_df$time)
 
-# Find the Estimate columns from the fitted object
+# Estimate columns from the fitted object
 estimate_cols <- grep("^Estimate", colnames(fitted_vals), value = TRUE)
 
-# Assign each Estimate column to the corresponding species response
+# Match estimate column to the corresponding species response
 for (i in seq_along(response_names)) {
   pred_long[[response_names[i]]] <- fitted_vals[[estimate_cols[i]]]
 }
@@ -2533,7 +2499,6 @@ print(bayes_r2_vals)
 
 #----------------------------
 ## 3) INTERACTIONS ONLY MODEL
-# Summarize and plot
 summary(fit_interact)
 plot(fit_interact)
 
@@ -2542,13 +2507,13 @@ fitted_vals <- as.data.frame(fitted(fit_interact))  # Ensure it's a data frame
 num_responses <- 4
 response_names <- c("dN1", "dN2", "dN3")
 
-# Create long-format prediction frame
+# Long-format prediction frame
 pred_long <- data.frame(time = bayes_df$time)
 
-# Find the Estimate columns from the fitted object
+# Estimate columns from the fitted object
 estimate_cols <- grep("^Estimate", colnames(fitted_vals), value = TRUE)
 
-# Assign each Estimate column to the corresponding species response
+# Match estimate column to the corresponding species response
 for (i in seq_along(response_names)) {
   pred_long[[response_names[i]]] <- fitted_vals[[estimate_cols[i]]]
 }
@@ -2578,80 +2543,28 @@ Predicted_mod_interact <- ggplot(plot_df, aes(x = time)) +
 bayes_r2_vals <- bayes_R2(fit_interact)
 print(bayes_r2_vals)
 
-#----------------------------
-## 4) FULL MODEL WITH LAG
-# Summarize and plot
-summary(fit_full_lag)
-plot(fit_full_lag)
 
-# Predict and plot
-fitted_vals <- as.data.frame(fitted(fit_full_lag))  # Ensure it's a data frame
-num_responses <- 4
-response_names <- c("dN1", "dN2", "dN3")
-
-# Create long-format prediction frame
-pred_long <- data.frame(time = bayes_df$time)
-
-# Find the Estimate columns from the fitted object
-estimate_cols <- grep("^Estimate", colnames(fitted_vals), value = TRUE)
-
-# Assign each Estimate column to the corresponding species response
-for (i in seq_along(response_names)) {
-  pred_long[[response_names[i]]] <- fitted_vals[[estimate_cols[i]]]
-}
-
-# Observed values in long format
-obs_long <- bayes_df %>%
-  select(time, all_of(response_names)) %>%
-  pivot_longer(cols = -time, names_to = "Species", values_to = "Observed")
-
-# Predicted values in long format
-pred_long_long <- pred_long %>%
-  pivot_longer(cols = -time, names_to = "Species", values_to = "Predicted")
-
-# Combine
-plot_df <- left_join(obs_long, pred_long_long, by = c("time", "Species"))
-
-# Plot
-Predicted_mod_full_lag <- ggplot(plot_df, aes(x = time)) +
-  geom_line(aes(y = Observed, color = "Observed"), size = 1) +
-  geom_line(aes(y = Predicted, color = "Predicted"), linetype = "dashed") +
-  facet_wrap(~Species, scales = "free_y") +
-  scale_color_manual(values = c("Observed" = "black", "Predicted" = "blue")) +
-  theme_minimal() +
-  labs(title = "FULL WITH LAG ONLY MODEL", y = "Rate", color = "Legend")
-
-# Bayes R2
-bayes_r2_vals <- bayes_R2(fit_full_lag)
-print(bayes_r2_vals)
-
-get_prior(f1_full_lag + f2_full_lag + f3_full_lag + set_rescor(FALSE), data = bayes_df)
-
+###----------------------------
+## MODEL COMPARISON
 library(loo)
 
-
-## MODEL COMPARISON
 # Compute LOO (Leave-One-Out cross-validation) for each
 loo_full <- loo(fit_full)
 loo_temp <- loo(fit_temp)
 loo_inter <- loo(fit_interact)
-loo_full_lag <- loo(fit_full_lag)
 
 # Compare them
-loo_compare(loo_full, loo_temp, loo_inter, loo_full_lag)
 loo_compare(loo_full, loo_temp, loo_inter)
 
 Predicted_mod_interact+Predicted_mod_temp+Predicted_mod
 
 dev.off()
-
 summary(fit_full)
 
 
-
-
-######################################################################################
-## ODE Modeling to tset for hysteresis
+####----------------------------------------------------------------------------------------
+#### ODE Modeling to tset for hysteresis
+####----------------------------------------------------------------------------------------
 
 library(deSolve)
 library(FME)
@@ -2661,9 +2574,8 @@ summary(fit_bayes)
 # Interpolated temperature function
 TempInterp <- approxfun(bayes_df$time, bayes_df$Temp, rule = 2)
 
-##########################################################################
-## Densities cannot be scaled, they need to be only in log scale
-
+############################################################### 
+## Model
 LV_model <- function(time, state, parameters) {
   with(as.list(c(state, parameters)), {
     T <- TempInterp(time)
@@ -2676,9 +2588,13 @@ LV_model <- function(time, state, parameters) {
     #r2 <- r02 - b2*T
     #r3 <- r03 - b3*T
 	
-    dN1 <- r1 + alpha11*N1 + alpha12*N2 + alpha13*N3
-    dN2 <- r2 + alpha21*N1 + alpha22*N2 + alpha23*N3
-    dN3 <- r3 + alpha31*N1 + alpha32*N2 + alpha33*N3
+    #dN1 <- r1 + alpha11*N1 + alpha12*N2 + alpha13*N3
+    #dN2 <- r2 + alpha21*N1 + alpha22*N2 + alpha23*N3
+    #dN3 <- r3 + alpha31*N1 + alpha32*N2 + alpha33*N3
+
+	dN1 <- r1 + alpha11*exp(N1) + alpha12*exp(N2) + alpha13*exp(N3)
+	dN2 <- r2 + alpha21*exp(N1) + alpha22*exp(N2) + alpha23*exp(N3)
+	dN3 <- r3 + alpha31*exp(N1) + alpha32*exp(N2) + alpha33*exp(N3)
 
 	 #dN1 <- r1 + -0.2738*N1 + alpha12*N2 + 0.16*N3
     #dN2 <- r2 + 0.0486*N1 + alpha22*N2 + 0.063*N3
@@ -2692,7 +2608,11 @@ log_init <- bayes_df[1, c("N1","N2","N3")]
 state0 <- setNames(as.numeric(log_init), paste0("N", 1:3))
 times <- bayes_df$time
 
-parGuess <- c(
+parGuess <- c(#r01 = 1.823, r02 = 0.829, r03 = 0.669,
+	#b1 = 0.249, b2 = -0.0478, b3 = -0.001
+  #alpha11 = -0.27, alpha12 = -0.004, alpha13 = 0.13,
+  #alpha21 = 0.07, alpha22 = -0.16, alpha23 = 0.14,
+  #alpha31 = 0.01, alpha32 = -0.005, alpha33 = -0.1
   alpha11 = -0.29277, alpha12 = -0.007, alpha13 = 0.1725,
   alpha21 = 0.0446, alpha22 = -0.111, alpha23 = 0.003,
   alpha31 = -0.03, alpha32 = 0.076, alpha33 = -0.1
@@ -2715,1076 +2635,975 @@ fit_all <- FME::modFit(
   control = list(maxit = 3000, abstol = 1e-9, reltol = 1e-9, trace = 2, REPORT = 10)
 )
 
-###########################################################################
+################################################################################################
+#### Levenberg-Marquardt fits of all parameters simultaneously starting from Nelder-Mead fits 
 
-GOOD_pars <- fit_all$par
-#GOOD_parsNEW <- GOOD_pars
+# Preserve the current interaction estimates before replacing fit_all
+old_par <- fit_all$par
 
-parGuess <- fit_all$par
-summary(fit_all)
+parGuess <- c(setNames(c0, cn), setNames(beta0, tn), B0)
+parGuess <- old_par
 
-H <- fit_all$hessian
-cov_mat <- solve(H)
-cor_mat <- cov2cor(cov_mat)
+sp <- paste0("N", 1:3)
+obs <- as.matrix(bayes_df[, sp])
+times <- bayes_df$time
+state0 <- setNames(as.numeric(obs[1, ]), sp)
+log_ref <- colMeans(obs)
+T_ref <- mean(vapply(times, TempInterp, numeric(1)))
 
-kappa(cor_mat)
+stopifnot(all(is.finite(obs)), all(is.finite(times)),
+          all(diff(times) > 0), is.finite(T_ref))
 
-# Predict fitted model
-fitted_out <- as.data.frame(ode(y = state1, times = times, func = LV_model, parms = fit_all$par))
+bn <- paste0("b", rep(1:3, each = 3), rep(1:3, 3))
+cn <- paste0("c", 1:3)
+tn <- paste0("beta", 1:3)
 
-obs_log <- bayes_df[,c("time",paste0("N",1:3))]
+# Centered-temperature intercepts preserve the previous growth functions
+beta0 <- c(0.267, -0.0478, -0.005)
+c0 <- c(1.823, 0.829, 0.669) + beta0*T_ref
+B0 <- if (all(bn %in% names(old_par))) old_par[bn] else
+  setNames(as.vector(t(-diag(3))), bn)
 
-fitted_out <- as.data.frame(
-  ode(y=state0,times=times,func=LV_model,parms=coef(fit_all))
-)
+parGuess <- c(setNames(c0, cn), setNames(beta0, tn), B0)
 
-obs_long <- obs_log %>%
-  pivot_longer(starts_with("N"),
-               names_to="Species",
-               values_to="Observed")
-
-pred_long <- fitted_out %>%
-  pivot_longer(starts_with("N"),
-               names_to="Species",
-               values_to="Predicted")
-
-plot_df <- left_join(obs_long,pred_long,by=c("time","Species"))
-
-
-pl <- ggplot(plot_df,aes(time)) +
-  geom_point(aes(y=Observed,color="Observed"),
-             size=2,alpha=0.7) +
-  geom_line(aes(y=Predicted,color="Predicted"),
-            linewidth=1) +
-  facet_wrap(~Species,scales="free_y") +
-  scale_color_manual(values=c(
-    Observed="black",
-    Predicted="blue"
-  )) +
-  theme_minimal() +
-  labs(title="Fitted LV Model",
-       y="Abundance",
-       color=NULL)
-
-print(pl)
-deviance(fit_all)
-summary(fit_all)
-
-library(tictoc)
-
-## MCMC estimation of model parameters 
-var0 <- fit_all$var_ms_unweighted
-
-## Covariance is not positive definite so alternative if needed
-cov0 <- summary(fit_all)$cov.scaled * 1.5
-#cov0 <- diag(diag(abs(solve(hess)))) * (0.5^2 / length(fit_all$par)) 
-
-#n_params <- length(fit_all$par)
-# Start with a very small diagonal matrix. Adjust `scale_factor`
-# A good starting point might be 0.001 to 0.01 for log-transformed parameters.
-#scale_factor <- 0.01 # Adjust this value downwards if acceptance is still 0%
-#cov0 <- diag(rep(scale_factor, n_params))
-
-MCMC <- modMCMC(f = cost_function, p = fit_all$par, niter = 1000, jump = cov0, var0 = var0, wvar0 = 0.1,updatecov = 50)
-
-#tic()
-MCMC <- modMCMC(f = cost_function, p = fit_all$par, 
-  burninlength = 2000, niter = 5000, jump = cov0*0.1, var0 = var0, wvar0 = 0.1,updatecov = 100)
-#toc()
-
-## parallelize
-nchains <- 12
-ncores <- min(nchains,parallel::detectCores()-1)
-
-cl <- parallel::makeCluster(ncores)
-doParallel::registerDoParallel(cl)
-
-niter_used <- 10000
-burnin_used <- 5000
-MCMC_list <- foreach(i=1:nchains,.packages="FME") %dopar% {
-  set.seed(100+i)
-  p_start <- fit_all$par + rnorm(length(fit_all$par),0,0.001)
-  modMCMC(f=cost_function,p=p_start,burninlength=5000,niter=10000,
-    jump=cov0*0.05,var0=var0,wvar0=0.1,updatecov=100)
+## Notice centering of Temp and rescaling of Ns for numerical stability while fitting 
+LV_model <- function(time, state, parameters) {
+  T <- TempInterp(time)
+  r <- parameters[cn] + parameters[tn]*(T - T_ref)
+  B <- matrix(parameters[bn], 3, 3, byrow = TRUE)
+  dy <- as.numeric(r + B %*% exp(state - log_ref))
+  if (any(!is.finite(dy))) stop("Nonfinite derivative")
+  list(dy)
 }
 
+# Define ODE solver function
+simulate <- function(p) {
+  out <- tryCatch(
+    deSolve::ode(y = state0, times = times, func = LV_model,
+                 parms = p, rtol = 1e-8, atol = 1e-8),
+    error = function(e) NULL
+  )
+  if (is.null(out)) return(NULL)
+  status <- attr(out, "istate")
+  if (length(status) && status[1] < 0) return(NULL)
+  if (nrow(out) != length(times) || any(!is.finite(out))) return(NULL)
+  if (!isTRUE(all.equal(as.numeric(out[, "time"]), as.numeric(times))))
+    return(NULL)
+  out
+}
 
-stopCluster(cl)
+#Cost function
+cost_function <- function(p) {
+  out <- simulate(p)
+  if (is.null(out)) return(rep(1e10, length(obs)))
+  as.vector(out[, sp, drop = FALSE] - obs)
+}
 
-names(MCMC_list) <- paste0("chain",1:nchains)
+initial_SSR <- sum(cost_function(parGuess)^2)
 
-# discard failed chains or with low acceptance rates
-good_chains <- c(1,3,4,5,7,8,9,10,12)
-MCMC_list <- MCMC_list[good_chains]
+# First fit starts exactly from the previous solution
+# Later fits perturb the best solution found 
+set.seed(456)
+n_starts <- 10 #Runs mulktiple simltaneous searches
+fits <- vector("list", n_starts)
+scores <- rep(NA_real_, n_starts)
+best_par <- parGuess
+best_SSR <- initial_SSR
+best_fit <- NULL
 
-MCMC <- MCMC_list[[1]]
-MCMC$pars <- do.call(rbind,lapply(seq_along(MCMC_list),function(i)
-  cbind(chain=i,MCMC_list[[i]]$pars)))
-MCMC$SS <- unlist(lapply(MCMC_list,function(x) x$SS))
+for (k in seq_len(n_starts)) {
+  p0 <- best_par
+  if (k > 1) {
+    perturb_sd <- 0.05*pmax(abs(best_par), 0.01)
+    for (attempt in 1:20) {
+      candidate <- best_par + rnorm(length(best_par), 0, perturb_sd)
+      if (!is.null(simulate(candidate))) {
+        p0 <- candidate
+        break
+      }
+    }
+  }
 
-best_chain <- which.min(sapply(MCMC_list,function(x) x$bestfunp))
-MCMC$bestpar <- MCMC_list[[best_chain]]$bestpar
-MCMC$bestfunp <- MCMC_list[[best_chain]]$bestfunp
+  cat("\nStarting fit", k, "of", n_starts,
+      "| Best SSR:", signif(best_SSR, 7), "\n")
 
-MCMC$naccepted <- sum(sapply(MCMC_list,function(x) x$naccepted))
-MCMC$acceptance <- MCMC$naccepted/(niter_used*nchains)
-MCMC$acceptance_by_chain <- sapply(MCMC_list,function(x) x$naccepted/niter_used)
-
-MCMC$chains <- MCMC_list
-
-MCMC$acceptance
-MCMC$acceptance_by_chain
-
-pars_long <- as.data.frame(MCMC$pars) %>%
-  pivot_longer(
-    cols=-chain,
-    names_to="parameter",
-    values_to="value"
-  ) %>%
-  group_by(chain,parameter) %>%
-  mutate(iteration=row_number()) %>%
-  ungroup()
-
-ggplot(pars_long,aes(iteration,value,color=factor(chain))) +
-  geom_line(alpha=0.6,linewidth=0.3) +
-  facet_wrap(~parameter,scales="free_y") +
-  labs(x="Iteration",y="Parameter value",color="Chain") +
-  theme_classic(base_size=14)
-
-sapply(MCMC_list,function(x) x$bestfunp)
-
-pars_all <- do.call(rbind,lapply(seq_along(MCMC_list),function(i)
-  cbind(chain=i,MCMC_list[[i]]$pars)))
-
-ggplot(as.data.frame(pars_all),
-  aes(alpha32,alpha33,color=factor(chain))) +
-  geom_point(alpha=.3,size=.5) +
-  theme_classic()
-
-#################################################################
-## If using a single MCMC chain from modMCMC
-
-#head(MCMC$pars)
-par(mfrow=c(2,3))
-hist(MCMC$pars[, "alpha11"])
-hist(MCMC$pars[, "alpha13"])
-hist(MCMC$pars[, "alpha22"])
-hist(MCMC$pars[, "alpha23"])
-hist(MCMC$pars[, "alpha32"])
-hist(MCMC$pars[, "alpha33"])
-
-cost_function(fit_all$par)$var
-
-plot(MCMC, Full = TRUE)
-pairs(MCMC)
-
-summary(MCMC)
-
-#################################################################################
-### PLOT MODEL FITS OVER RAW DENSITIES
-#################################################################################
-# Exponentiate and assign cluster ID based on Species
-plot_df_exp <- plot_df %>%
-  mutate(
-    Abundance = exp(Observed),
-    Predicted = exp(Predicted),
-    cluster = case_when(
-      Species == "N1" ~ 1,
-      Species == "N2" ~ 2,
-      Species == "N3" ~ 3
-    )
+  fit_k <- tryCatch(
+    FME::modFit(
+      f = cost_function,
+      p = p0,
+      method = "Marq",
+      control = list(maxiter = 300, nprint = 10,
+                     ftol = 1e-8, ptol = 1e-8, epsfcn = 1e-6)
+    ),
+    error = function(e) {
+      message("Fit failed: ", conditionMessage(e))
+      NULL
+    }
   )
 
-# Convert cluster in cluster_dynamics to numeric
-cluster_dynamics <- cluster_dynamics %>%
-  mutate(cluster = as.numeric(as.character(cluster)))  # this safely converts factor levels
+  if (is.null(fit_k)) next
+  if (is.null(simulate(fit_k$par))) next
+  fits[[k]] <- fit_k
+  scores[k] <- sum(cost_function(fit_k$par)^2)
 
-# Join datasets
-combined_df <- left_join(
-  cluster_dynamics,
-  plot_df_exp,
-  by = c("time", "cluster")
+  if (scores[k] <= best_SSR) {
+    best_SSR <- scores[k]
+    best_par <- fit_k$par
+    best_fit <- fit_k
+  }
+  cat("Finished fit", k, "| SSR:", signif(scores[k], 7), "\n")
+}
+
+# We retain starting solution if fits not improved
+if (is.null(best_fit)) {
+  fit_all <- list(par = best_par, ssr = best_SSR)
+  warning("No improvement: retained starting parameters; no fitted Hessian available.")
+} else {
+  fit_all <- best_fit
+}
+
+check_out <- simulate(fit_all$par)
+if (is.null(check_out)) stop("Final fit failed integration.")
+
+print(c(
+  Final_SSR = sum(cost_function(fit_all$par)^2),
+  Predicted_rows = nrow(check_out),
+  Expected_rows = length(times),
+  Final_time = tail(check_out[, "time"], 1)
+))
+
+#Save pars
+GOOD_pars <- fit_all$par
+fitted_out <- as.data.frame(simulate(GOOD_pars))
+
+print(data.frame(Start = seq_len(n_starts), SSR = scores))
+print(c(Initial_SSR = initial_SSR, Final_SSR = best_SSR))
+
+# Growth coefficients in the original form: r_i(T) = r0_i + beta_i*T
+growth_fit <- data.frame(
+  Species = sp,
+  r0 = unname(GOOD_pars[cn] - GOOD_pars[tn]*T_ref),
+  beta = unname(GOOD_pars[tn])
 )
 
-dyn2 <- ggplot(cluster_dynamics, aes(x = time, y = cluster_abundance, color = factor(cluster))) +
-  geom_point(alpha = 0.5) +
-  geom_smooth(se = FALSE, method = "loess", span = 0.3, linewidth = 1.2) +
-  scale_color_manual(values = cluster_colors) +
-  labs(x = "Time", y = "Cluster Abundance", color = "Cluster") +
-  theme_minimal()
+# Interactions in original abundance units
+B_fit <- matrix(GOOD_pars[bn], 3, 3, byrow = TRUE)
+A_fit <- sweep(B_fit, 2, exp(log_ref), "/")
+dimnames(A_fit) <- list(sp, sp)
 
-###########################################################################################
-##----------- Compositional dynamics of smoothed clustered time series
+print(growth_fit)
+print(A_fit)
 
-# Reshapes to wide format (time x cluster abundance)
-species_ode <- c("1", "2", "3")
-wide_cluster <- cluster_dynamics %>%
-  select(time, cluster, cluster_abundance) %>%
-  pivot_wider(names_from = cluster, values_from = cluster_abundance, values_fill = 0)%>%
-  mutate(shannon = diversity(select(., all_of(species_ode)), index = "shannon"))
+#Prep for plotting
+GOOD_pars <- fit_all$par
+fitted_out <- simulate(GOOD_pars)
+if (is.null(fitted_out)) stop("The fitted parameters did not produce a valid trajectory.")
+fitted_out <- as.data.frame(fitted_out)
 
-# Extracts temperature per time
-temp_data <- cluster_dynamics %>%
-  select(time, Temp) %>%
-  distinct()
+obs_long <- bayes_df %>%
+  dplyr::select(time, N1, N2, N3) %>%
+  tidyr::pivot_longer(-time, names_to = "Species", values_to = "Observed")
 
-# Runs NMDS on abundance matrix (Bray-Curtis distance)
-#set.seed(123)
-#nmds_cluster <- metaMDS(wide_cluster %>% select(-time, -shannon), distance = "bray", k = 2, trymax = 100)
+pred_long <- fitted_out %>%
+  dplyr::select(time, N1, N2, N3) %>%
+  tidyr::pivot_longer(-time, names_to = "Species", values_to = "Predicted")
 
-# Runs db-RDA
-clust_dist <- vegdist(wide_cluster %>% select(-time, -shannon), method = "bray")
-clust_RDA <-  capscale(clust_dist ~ Temp + SiO4 + Chloro + NH4, data = df_joined)
-clust_RDA_scores <- as.data.frame(scores(clust_RDA , display = "sites"))
-clust_RDA_scores$Temp <- df_joined$Temp
-clust_arrows <- as.data.frame(scores(clust_RDA, display = "bp"))
-clust_arrows$var <- rownames(clust_arrows)
-
-## Quick plot of 
-p_clustRDA <- ggplot(clust_RDA_scores, aes(x = CAP1, y = CAP2, color = Temp)) +
-  geom_point(size = 3) +
-  geom_segment(data = clust_arrows, aes(x = 0, y = 0, xend = CAP1, yend = CAP2),
-               arrow = grid::arrow(length = unit(0.25, "cm")), color = "black",
-  linewidth = 0.5) +
-  geom_text(data = clust_arrows, aes(x = CAP1 * 1.1, y = CAP2 * 1.1, label = var),
-            color = "black", size = 5) +
-  scale_color_viridis_c() +
+fit_metrics$label <- sprintf("Variance explained: %.1f%%\nRMSE: %.3f",
+                             100*fit_metrics$R2, fit_metrics$RMSE)
+                             
+#Plot in log space
+pl <- ggplot() +
+  geom_point(data = obs_long, aes(time, Observed, color = "Observed"),
+             size = 2, alpha = 0.7) +
+  geom_line(data = pred_long, aes(time, Predicted, color = "Predicted"),
+            linewidth = 1) +
+  geom_text(data = fit_metrics, aes(x = -Inf, y = Inf, label = label),
+            hjust = -0.05, vjust = 1.1, size = 3.5) +
+  facet_wrap(~Species, scales = "free_y",
+             labeller = as_labeller(c(N1 = "Summer", N2 = "Core", N3 = "Winter"))) +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.18))) +
+  scale_color_manual(values = c(Observed = "black", Predicted = "blue")) +
   theme_classic() +
-  labs(title = "db-RDA", x = "CAP1", y = "CAP2")
+  theme(
+    axis.line = element_line(color = "black"),
+    axis.ticks = element_line(color = "black"),
+    axis.text = element_text(color = "black"),
+    strip.background = element_blank(),
+    strip.text = element_text(size = 16, face = "bold", color = "black")
+  ) +
+  labs(x = "Time", y = "Log abundance", color = NULL)
 
-# Quick comparison
-p_dbrda + p_clustRDA
+print(pl)
 
-# Combine CAP scores and shannon
-cap_cluster_res <- as.data.frame(clust_RDA_scores) %>%
-  mutate(time = wide_cluster$time, shannon=wide_cluster$shannon) 
+##################################################################################################
+## Alternative: sign constraints and equilibrium positivity (not required, here for thoroughness)
 
-# Plot CAP1 colored by temperature  
-  assembly_diss_cluster <- ggplot(cap_cluster_res, aes(x = Temp, y = CAP1)) +
-  	geom_segment(aes(xend = lead(Temp), yend = lead(CAP1)), 
-               arrow = grid::arrow(type = "closed", length = unit(0.4, "cm")),  # Smaller arrows
-               color = "gray", 
-               alpha = 0.9,  # Add transparency to arrows
-               linewidth = 1) +  # Thinner arrows
-  	geom_point(aes(color=shannon), alpha = 0.9, size=6) +  # Scatter points
-  	scale_size_continuous(range = c(0.01, 5.6)) +
-  	scale_color_gradient(low = "green", high = "red") +  # Color scale for richness
-  	labs(title = NULL, x = "Temperature", y = "Community Composition (CAP1)", color = "Shannon") +
-  	theme_classic() +  # Clean theme
-  	geom_smooth(method = "lm", color = "black", linetype = "dashed", se = FALSE) +   
-  	theme(
-    		panel.grid.major = element_blank(),
-    		panel.grid.minor = element_blank(),
-    		axis.line = element_line(color = "black"),
-    		axis.ticks = element_line(color = "black")
-  	) 
+# Preserve the current interaction estimates before replacing fit_all
+#old_par <-fit_all$par
+old_par <- GOOD_pars
 
+sp <- paste0("N", 1:3)
+obs <- as.matrix(bayes_df[, sp])
+times <- bayes_df$time
+state0 <- setNames(as.numeric(obs[1, ]), sp)
+log_ref <- colMeans(obs)
+T_ref <- mean(vapply(times, TempInterp, numeric(1)))
+
+stopifnot(all(is.finite(obs)), all(is.finite(times)),
+          all(diff(times) > 0), is.finite(T_ref))
+
+bn <- paste0("b", rep(1:3, each = 3), rep(1:3, 3))
+cn <- paste0("c", 1:3)
+tn <- paste0("beta", 1:3)
+stopifnot(all(c(cn, tn, bn) %in% names(old_par)))
+
+parGuess <- old_par[c(cn, tn, bn)]
+lower <- setNames(rep(-Inf, length(parGuess)), names(parGuess))
+upper <- setNames(rep( Inf, length(parGuess)), names(parGuess))
+upper[c("b12", "b32")] <- -1e-10
+lower["b23"] <- 1e-10
+
+constrain_start <- function(p) {
+  for (nm in c("b12", "b32"))
+    if (p[nm] >= upper[nm]) p[nm] <- -max(abs(p[nm]), 1e-6)
+  if (p["b23"] <= lower["b23"]) p["b23"] <- max(abs(p["b23"]), 1e-6)
+  p
+}
+parGuess <- constrain_start(parGuess)
+
+LV_model <- function(time, state, parameters) {
+  T <- TempInterp(time)
+  r <- parameters[cn] + parameters[tn]*(T - T_ref)
+  B <- matrix(parameters[bn], 3, 3, byrow = TRUE)
+  dy <- as.numeric(r + B %*% exp(state - log_ref))
+  if (any(!is.finite(dy))) stop("Nonfinite derivative")
+  list(dy)
+}
+
+simulate <- function(p) {
+  out <- tryCatch(
+    deSolve::ode(y = state0, times = times, func = LV_model,
+                 parms = p, rtol = 1e-8, atol = 1e-8),
+    error = function(e) NULL)
+  if (is.null(out)) return(NULL)
+  status <- attr(out, "istate")
+  if (length(status) && status[1] < 0) return(NULL)
+  if (nrow(out) != length(times) || any(!is.finite(out))) return(NULL)
+  if (!isTRUE(all.equal(as.numeric(out[, "time"]), as.numeric(times)))) return(NULL)
+  out
+}
+
+cost_function <- function(p) {
+  out <- simulate(p)
+  if (is.null(out)) return(rep(1e10, length(obs)))
+  as.vector(out[, sp, drop = FALSE] - obs)
+}
+
+stopifnot(!is.null(simulate(parGuess)))
+initial_SSR <- sum(cost_function(parGuess)^2)
+
+# First fit starts from previous solution, only adjusted if it violates bounds
+# Later fits perturb the best solution found so far
+set.seed(456)
+n_starts <- 10
+fits <- vector("list", n_starts)
+scores <- rep(NA_real_, n_starts)
+best_par <- parGuess
+best_SSR <- initial_SSR
+best_fit <- NULL
+
+for (k in seq_len(n_starts)) {
+  p0 <- best_par
+  if (k > 1) {
+    perturb_sd <- 0.05*pmax(abs(best_par), 0.01)
+    for (attempt in 1:20) {
+      candidate <- constrain_start(best_par + rnorm(length(best_par), 0, perturb_sd))
+      if (!is.null(simulate(candidate))) {
+        p0 <- candidate
+        break
+      }
+    }
+  }
+
+  cat("\nStarting fit", k, "of", n_starts, "| Best SSR:", signif(best_SSR, 7), "\n")
+  fit_k <- tryCatch(
+    FME::modFit(f = cost_function, p = p0, method = "Marq",
+                lower = lower, upper = upper,
+                control = list(maxiter = 300, nprint = 10,
+                               ftol = 1e-8, ptol = 1e-8, epsfcn = 1e-6)),
+    error = function(e) {
+      message("Fit failed: ", conditionMessage(e))
+      NULL
+    })
+
+  if (is.null(fit_k)) next
+  if (any(!is.finite(fit_k$par)) ||
+      any(fit_k$par < lower | fit_k$par > upper)) next
+  if (is.null(simulate(fit_k$par))) next
+  fits[[k]] <- fit_k
+  scores[k] <- sum(cost_function(fit_k$par)^2)
+
+  if (scores[k] <= best_SSR) {
+    best_SSR <- scores[k]
+    best_par <- fit_k$par
+    best_fit <- fit_k
+  }
+  cat("Finished fit", k, "| SSR:", signif(scores[k], 7), "\n")
+}
+
+# Retain the starting solution if none of the fits improved it
+if (is.null(best_fit)) {
+  fit_all <- list(par = best_par, ssr = best_SSR)
+  warning("No improvement: retained starting parameters; no fitted Hessian available.")
+} else {
+  fit_all <- best_fit
+}
+
+GOOD_pars <- fit_all$par
+stopifnot(GOOD_pars["b12"] < 0, GOOD_pars["b23"] > 0, GOOD_pars["b32"] < 0)
+check_out <- simulate(GOOD_pars)
+if (is.null(check_out)) stop("Final fit failed integration.")
+fitted_out <- as.data.frame(check_out)
+
+print(c(Final_SSR = sum(cost_function(GOOD_pars)^2),
+        Predicted_rows = nrow(check_out), Expected_rows = length(times),
+        Final_time = tail(check_out[, "time"], 1)))
+print(data.frame(Start = seq_len(n_starts), SSR = scores))
+print(c(Initial_SSR = initial_SSR, Final_SSR = best_SSR))
+print(GOOD_pars[c("b12", "b21", "b23", "b32")])
+
+# Growth coefficients in the original form: r_i(T) = r0_i + beta_i*T
+growth_fit <- data.frame(Species = sp,
+  r0 = unname(GOOD_pars[cn] - GOOD_pars[tn]*T_ref),
+  beta = unname(GOOD_pars[tn]))
+
+# Interactions in original abundance units
+B_fit <- matrix(GOOD_pars[bn], 3, 3, byrow = TRUE)
+A_fit <- sweep(B_fit, 2, exp(log_ref), "/")
+dimnames(A_fit) <- list(sp, sp)
+print(growth_fit)
+print(A_fit)
+
+obs_long <- bayes_df %>%
+  dplyr::select(time, all_of(sp)) %>%
+  tidyr::pivot_longer(-time, names_to = "Species", values_to = "Observed")
+pred_long <- fitted_out %>%
+  dplyr::select(time, all_of(sp)) %>%
+  tidyr::pivot_longer(-time, names_to = "Species", values_to = "Predicted")
+
+res <- as.matrix(fitted_out[, sp]) - obs
+SSR <- colSums(res^2)
+SST <- colSums(sweep(obs, 2, colMeans(obs), "-")^2)
+fit_metrics <- data.frame(Species = sp, SSR = unname(SSR),
+  RMSE = sqrt(colMeans(res^2)), MAE = colMeans(abs(res)),
+  R2 = ifelse(SST > 0, 1 - SSR/SST, NA_real_), Bias = colMeans(res))
+fit_metrics$label <- sprintf("Variance explained: %.1f%%\nRMSE: %.3f",
+                            100*fit_metrics$R2, fit_metrics$RMSE)
+
+# Plot in log space
+pl <- ggplot() +
+  geom_point(data = obs_long, aes(time, Observed, color = "Observed"), size = 2, alpha = 0.7) +
+  geom_line(data = pred_long, aes(time, Predicted, color = "Predicted"), linewidth = 1) +
+  geom_text(data = fit_metrics, aes(x = -Inf, y = Inf, label = label),
+            hjust = -0.05, vjust = 1.1, size = 3.5) +
+  facet_wrap(~Species, scales = "free_y",
+             labeller = as_labeller(c(N1 = "Summer", N2 = "Core", N3 = "Winter"))) +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.18))) +
+  scale_color_manual(values = c(Observed = "black", Predicted = "blue")) +
+  theme_classic() +
+  theme(axis.line = element_line(color = "black"), axis.ticks = element_line(color = "black"),
+        axis.text = element_text(color = "black"), strip.background = element_blank(),
+        strip.text = element_text(size = 16, face = "bold", color = "black")) +
+  labs(x = "Time", y = "Log abundance", color = NULL)
+
+print(pl)
+
+#############################################################################
+## check if model converged
+data.frame(
+  Start = seq_along(fits),
+  SSR = scores,
+  Info = sapply(fits, function(x) if (is.null(x$info)) NA_integer_ else x$info)
+)
+fit_all$message
+
+## Goodness of fit
+pred <- simulate(fit_all$par)
+if (is.null(pred)) stop("Fitted model failed integration.")
+observed <- as.matrix(bayes_df[, sp])
+predicted <- pred[, sp, drop = FALSE]
+res <- predicted - observed
+
+## Goodness of fit metrics
+fit_metrics <- data.frame(
+  Species = sp,
+  SSR = colSums(res^2),
+  RMSE = sqrt(colMeans(res^2)),
+  MAE = colMeans(abs(res)),
+  R2 = 1 - colSums(res^2)/colSums(sweep(observed, 2, colMeans(observed), "-")^2),
+  Bias = colMeans(res)
+)
+print(fit_metrics, digits = 4)
+
+res_df <- data.frame(time = times, res, check.names = FALSE) %>%
+  tidyr::pivot_longer(-time, names_to = "Species", values_to = "Residual")
+
+GOF <- ggplot(res_df, aes(time, Residual)) +
+  geom_hline(yintercept = 0, linetype = "dashed", colour = "grey50") +
+  #geom_line(linewidth = 0.6) +
+  geom_point(size = 1.2) +
+  facet_wrap(~Species, scales = "free_y") +
+  theme_classic(base_size = 14) +
+  labs(x = "Time", y = "Predicted − observed log abundance")
 
 ##----------------------------------------
 # Plot ODE model predictions
 ##----------------------------------------
 
-  ODE_fit <- ggplot(combined_df, aes(x = time)) +
-  		geom_line(aes(y = cluster_abundance, color = factor(cluster)),
-            alpha = 0.3, linewidth = 0.6) +
-  		geom_point(aes(y = Abundance, color = factor(cluster)),
-             shape = 1, size = 1.2, alpha = 0.5) +
-		geom_line(aes(y = Predicted, color = factor(cluster)),
-            linewidth = 0.8, linetype = "solid") +
-  	scale_color_manual(values = c("1" = "firebrick", "2" = "forestgreen", "3" = "royalblue")) +
-  	labs(
-    	title = NULL,
-    	y = "Abundance",
-    	x = "Time",
-    	color = "Cluster"
-  	) +
-  	theme_classic(base_size = 12) +
-  	theme(
-    	legend.position = "right",
-    	panel.grid.major = element_blank(),
-    	panel.grid.minor = element_blank(),
-    	axis.line = element_line(color = "black"),
-    	axis.ticks = element_line(color = "black")
-  )
+GOOD_pars <- fit_all$par
+#GOOD_parsNEW <- GOOD_pars
 
+sp <- paste0("N", 1:3)
+bn <- paste0("b", rep(1:3, each = 3), rep(1:3, 3))
+cn <- paste0("c", 1:3)
+tn <- paste0("beta", 1:3)
 
-### Plotted with credible intervals
-
-n_draws <- 500
-mcmc_df <- as.data.frame(MCMC$pars) %>%
-  dplyr::select(-dplyr::any_of("chain"))
-n_draws <- min(n_draws,nrow(mcmc_df))
-posterior_draws <- mcmc_df %>%
-  dplyr::slice_sample(n=n_draws)
-
-simulations <- purrr::map_dfr(seq_len(n_draws),function(i) {
-  params <- as.list(posterior_draws[i,])
-  sim <- tryCatch(
-    deSolve::ode(y=state1,times=times,func=LV_model,parms=params),
-    error=function(e) NULL
-  )
-  if(is.null(sim)) return(NULL)
-  as.data.frame(sim) %>%
-    tidyr::pivot_longer(cols=dplyr::starts_with("N"),
-      names_to="Species",values_to="Predicted") %>%
-    dplyr::mutate(draw=i)
-})
-
-# 3. Compute summary stats across draws
-pred_summary <- dplyr::summarise(
-  dplyr::group_by(simulations, time, Species),
-  Predicted_mean = mean(Predicted, na.rm = TRUE),
-  Predicted_lower = quantile(Predicted, 0.025, na.rm = TRUE),
-  Predicted_upper = quantile(Predicted, 0.975, na.rm = TRUE),
-  .groups = "drop"
+# Predict fitted model
+fitted_out <- deSolve::ode(
+  y = state0,
+  times = times,
+  func = LV_model,
+  parms = GOOD_pars,
+  rtol = 1e-8,
+  atol = 1e-8
 )
 
-# 4. Prepare observed data
+if (attr(fitted_out, "istate")[1] < 0 ||
+    nrow(fitted_out) != length(times) ||
+    any(!is.finite(fitted_out))) stop("Fitted model failed integration.")
+
+#Predictions
+fitted_out <- as.data.frame(fitted_out)
+obs_log <- bayes_df[, c("time", sp)]
+
 obs_long <- obs_log %>%
-  pivot_longer(cols = starts_with("N"), names_to = "Species", values_to = "Observed")
+  tidyr::pivot_longer(all_of(sp), names_to = "Species", values_to = "Observed")
 
-plot_df <- left_join(obs_long, pred_summary, by = c("time", "Species"))
+pred_long <- fitted_out %>%
+  tidyr::pivot_longer(all_of(sp), names_to = "Species", values_to = "Predicted")
 
-combined_df <- combined_df %>%
-  left_join(plot_df %>% select(-Observed), by = c("time", "Species")) %>%
-  filter(time != 1)  
+plot_df <- dplyr::left_join(obs_long, pred_long, by = c("time", "Species"))
 
-print(combined_df, width=Inf)
-
-# 5. Plot
-ODE_fit <- ggplot(combined_df, aes(x = time, color = factor(cluster))) +
-  geom_ribbon(
-    aes(ymin = exp(Predicted_lower), ymax = exp(Predicted_upper), fill = Species),
-    alpha = 0.2,
-    color = NA
-  ) +
-  geom_line(aes(y = exp(Predicted_mean)), linewidth = 1) +
-  # CAN ALLOW SMOOTHED TIMESERIES TO SHOW UP HERE
-  #geom_point(aes(y = exp(Observed)), shape = 1, size = 1.5, alpha = 0.7) +
-  geom_line(aes(y = cluster_abundance, color = factor(cluster)), alpha = 0.3, linewidth = 0.6) +
-  scale_color_manual(values = c("1" = "firebrick", "2" = "forestgreen", "3" = "royalblue")) +
-  labs(
-    y = "Abundance",
-    x = "Time",
-    color = "Cluster",
-    fill = "Cluster"
-  ) +
-  theme_classic(base_size = 12) +
-  theme(
-    legend.position = "right",
-    panel.grid.major = element_blank(),
-    panel.grid.minor = element_blank(),
-    axis.line = element_line(color = "black"),
-    axis.ticks = element_line(color = "black")
+# Return to natural scale and assign cluster ID based on Species
+plot_df_exp <- plot_df %>%
+  dplyr::mutate(
+    Abundance = exp(Observed),
+    Predicted = exp(Predicted),
+    cluster = match(Species, sp)
   )
 
-pllast <- ggplot(plot_df, aes(x = time, color = Species)) +
-  geom_ribbon(
-    aes(ymin = exp(Predicted_lower), ymax = exp(Predicted_upper), fill = Species),
-    alpha = 0.2, color = NA
-  ) +
-  geom_line(aes(y = exp(Predicted_mean)), linewidth = 1) +
-  geom_point(aes(y = exp(Observed)), shape = 1, size = 1.5, alpha = 0.7) +
-  labs(y = "Abundance", x = "Time", color = "Cluster", fill = "Cluster") +
-  theme_classic()
-
-
-##----------- Composition dynamics for ODE model
-
-# Reshape to wide format (time x cluster abundance)
-species_ode <- c("1", "2", "3")
-wide_ODE <- combined_df %>%
-  select(time, cluster, Predicted) %>%
-  pivot_wider(names_from = cluster, values_from = Predicted, values_fill = 0) %>%
-  mutate(shannon = diversity(select(., all_of(species_ode)), index = "shannon"))
-
-# Extract temperature per time
-temp_data <- combined_df %>%
-  select(time, Temp) %>%
-  distinct()
-
-# Get rid of NAs
-wide_ODE_clean <- wide_ODE %>%
-  filter(if_all(-time, ~ !is.na(.)))
-
-# Runs db-RDA
-clust_ODE_dist <- vegdist(wide_ODE_clean %>% select(-time, -shannon), method = "bray")
-clust_ODE_RDA <-  capscale(clust_ODE_dist ~ Temp + SiO4 + Chloro + NH4, 
-					data = df_joined %>% slice(-1)
-					)
-clust_ODE_RDA_scores <- as.data.frame(scores(clust_ODE_RDA, display = "sites"))
-clust_ODE_RDA_scores$Temp <- df_joined %>% slice(-1) %>% pull(Temp)
-clust_ODE_arrows <- as.data.frame(scores(clust_ODE_RDA, display = "bp"))
-clust_ODE_arrows$var <- rownames(clust_ODE_arrows)
-
-## Quick plot of RDAs
-p_clustRDA_ODE <- ggplot(clust_ODE_RDA_scores, aes(x = CAP1, y = CAP2, color = Temp)) +
-  geom_point(size = 3) +
-  geom_segment(data = clust_ODE_arrows, aes(x = 0, y = 0, xend = CAP1, yend = CAP2),
-               arrow = grid::arrow(length = unit(0.25, "cm")), color = "black",
-  linewidth = 0.5) +
-  geom_text(data = clust_ODE_arrows, aes(x = CAP1 * 1.1, y = CAP2 * 1.1, label = var),
-            color = "black", size = 5) +
-  scale_color_viridis_c() +
-  theme_classic() +
-  labs(title = "db-RDA", x = "CAP1", y = "CAP2")
-
-# Quick comparison
-p_dbrda + p_clustRDA + p_clustRDA_ODE
-
-# Combine NMDS scores and temperature
-wide_pad <- wide_ODE %>% tibble::add_row(.before = 1)  # prepends NA row to all cols
-CAP1_ODE_res <- clust_ODE_RDA_scores %>%
-  tibble::add_row(CAP1 = NA_real_, CAP2 = NA_real_, .before = 1) %>%
-  mutate(time = wide_pad$time, shannon = wide_pad$shannon)
-  
-# Plot CAP1 against Temperature
-range_y <- range(c(df_joined$CAP1), na.rm = TRUE)  
-
-  assembly_diss_ODE <- ggplot(CAP1_ODE_res, aes(x = Temp, y = CAP1)) +
-  	geom_segment(aes(xend = lead(Temp), yend = lead(CAP1)), 
-               arrow = grid::arrow(type = "closed", length = unit(0.4, "cm")),  # Smaller arrows
-               color = "gray", 
-               alpha = 0.9,  # Add transparency to arrows
-               linewidth = 1) +  # Thinner arrows
-  	geom_point(aes(color=shannon), alpha = 0.9, size=6) +  # Scatter points
-  	scale_size_continuous(range = c(0.01, 5.6)) +
-  	scale_color_gradient(low = "green", high = "red") +  # Color scale for richness
-  	labs(title = NULL, x = "Temperature", y = "Community Composition (CAP1)", color = "Shannon") +
-  	theme_classic() +  # Clean theme
-  	coord_cartesian(ylim = range_y) +
-  	geom_smooth(method = "lm", color = "black", linetype = "dashed", se = FALSE) +   
-  	theme(
-    		panel.grid.major = element_blank(),
-    		panel.grid.minor = element_blank(),
-    		axis.line = element_line(color = "black"),
-    		axis.ticks = element_line(color = "black")
-  	) 
-  	
-  	assembly_diss2 <- ggplot(df_joined, aes(x = Temp, y = CAP1)) +
-  	geom_segment(aes(xend = lead(Temp), yend = lead(CAP1)), 
-               arrow = grid::arrow(type = "closed", length = unit(0.4, "cm")),  # Smaller arrows
-               color = "gray", 
-               alpha = 0.9,  # Add transparency to arrows
-               linewidth = 1) +  # Thinner arrows
-  	geom_point(aes(color=shannon), alpha = 0.9, size=6) +  # Scatter points
-  	scale_size_continuous(range = c(0.01, 5.6)) +
-  	scale_color_gradient(low = "green", high = "red") +  # Color scale for richness
-  	labs(title = NULL, x = "Temperature", y = "Community Composition (CAP1)", color = "Shannon") +
-  	theme_classic() +  # Clean theme
-  	geom_smooth(method = "lm", color = "black", linetype = "dashed", se = FALSE) +   
-  	theme(
-    		panel.grid.major = element_blank(),
-    		panel.grid.minor = element_blank(),
-    		axis.line = element_line(color = "black"),
-    		axis.ticks = element_line(color = "black")
-  	)  
-
-## Also shannon
-shannon_v_CAP12_2 <- ggplot(df_joined, aes(x = CAP1, y = shannon)) +
-  geom_point(aes(color = Temp, size = 2)) +
-  geom_smooth(method = "gam", formula = y ~ s(x), color = "black", fill = "grey70", se = TRUE) +
-  scale_color_gradientn(
-    colors = c("steelblue", "lightgrey", "salmon"),
-    values = rescale(c(quantile(df_joined$Temp, 0.0),  # blue: more range
-                       quantile(df_joined$Temp, 0.30),   # very close to low → gold
-    						quantile(df_joined$Temp, 0.70),   # very close to high → gold
-                       quantile(df_joined$Temp, 1.0)))) +
-  labs(x = "Community Composition (CAP1)", y = "Shannon") +
-  theme_classic() +
-  theme(
-    panel.grid.major = element_blank(),
-    panel.grid.minor = element_blank(),
-    axis.line = element_line(color = "black"),
-    axis.ticks = element_line(color = "black")
-  )
-
-shannon_v_CAP12_smooth <- ggplot(cap_cluster_res, aes(x = CAP1, y = shannon)) +
-  geom_point(aes(color = Temp, size = 2)) +
-  geom_smooth(method = "gam", formula = y ~ s(x), color = "black", fill = "grey70", se = TRUE) +
-  scale_color_gradientn(
-    colors = c("steelblue", "lightgrey", "salmon"),
-    values = rescale(c(quantile(cap_cluster_res$Temp, 0.0),  # blue: more range
-                       quantile(cap_cluster_res$Temp, 0.30),   # very close to low → gold
-    						quantile(cap_cluster_res$Temp, 0.70),   # very close to high → gold
-                       quantile(cap_cluster_res$Temp, 1.0)))) +
-  labs(x = "Community Composition (CAP1)", y = "Shannon") +
-  theme_classic() +
-  theme(
-    panel.grid.major = element_blank(),
-    panel.grid.minor = element_blank(),
-    axis.line = element_line(color = "black"),
-    axis.ticks = element_line(color = "black")
-  )
-
-shannon_v_CAP12_smooth_ODE <- ggplot(CAP1_ODE_res, aes(x = CAP1, y = shannon)) +
-  geom_point(aes(color = Temp, size = 2)) +
-  geom_smooth(method = "gam", formula = y ~ s(x), color = "black", fill = "grey70", se = TRUE) +
-  scale_color_gradientn(
-    colors = c("steelblue", "lightgrey", "salmon"),
-    values = rescale(c(quantile(CAP1_ODE_res$Temp, 0.0, na.rm=TRUE),  # blue: more range
-                       quantile(CAP1_ODE_res$Temp, 0.30, na.rm=TRUE),   # very close to low → gold
-    						quantile(CAP1_ODE_res$Temp, 0.70, na.rm=TRUE),   # very close to high → gold
-                       quantile(CAP1_ODE_res$Temp, 1.0, na.rm=TRUE)))) +
-  labs(x = "Community Composition (CAP1)", y = "Shannon") +
-  theme_classic() +
-  theme(
-    panel.grid.major = element_blank(),
-    panel.grid.minor = element_blank(),
-    axis.line = element_line(color = "black"),
-    axis.ticks = element_line(color = "black")
-  )
-  	
-###----------------------------------------------------------###  	
-###------- Comparing ODE fits to smoothed time series -------###
-plot_com <- (assembly_diss2 + assembly_diss_ODE)/
-(shannon_v_CAP12_2 + shannon_v_CAP12_smooth_ODE)
-
-#ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_S5.pdf", plot = plot_com, width = 8, height = 8)
-
-###----------------------------------------------------------###  	
-
-
-# Join the two datasets by time
-comparison_df <- CAP1_ODE_res %>%
-  select(time, Temp, CAP1_model = CAP1, shannon_model = shannon) %>%
-  inner_join(cap_cluster_res %>% select(time,CAP1_smooth = CAP1, shannon_smooth = shannon), by = "time") %>%
-  inner_join(df_joined %>% select(time,CAP1_obs = CAP1, shannon_obs = shannon), by = "time")
-
-comparison_df <- CAP1_ODE_res %>%
-  select(time, Temp, CAP1_model = CAP1, shannon_model = shannon) %>%
-  inner_join(cap_cluster_res %>% select(time,CAP1_smooth = CAP1, shannon_smooth = shannon), by = "time") %>%
-  inner_join(df_joined %>% select(time,CAP1_obs = CAP1, shannon_obs = shannon), by = "time")  
-
-
-
-######################################################################
-### COMPARE MODEL PREDICTIONS TO DATA
-#######################################################################
-
-# Fit the regression model and extract R²
-shannon_fit <- lm(shannon_obs ~ shannon_model, data = comparison_df)
-r2_val <- summary(shannon_fit)$r.squared
-CAP1_fit <- lm(CAP1_obs ~ CAP1_model, data = comparison_df)
-r2_val2 <- summary(CAP1_fit)$r.squared
-CAP1_fitsmooth <- lm(CAP1_smooth ~ CAP1_model, data = comparison_df)
-r2_val3 <- summary(CAP1_fitsmooth)$r.squared
-
-complete_df <- comparison_df %>%
-  filter(!is.na(shannon_obs), !is.na(shannon_model))
-r2_1to1 <- 1 - sum((complete_df$shannon_model - complete_df$shannon_obs)^2) /
-  sum((complete_df$shannon_obs - mean(complete_df$shannon_obs))^2)
-r2_1to12 <- 1 - sum((complete_df$CAP1_model - complete_df$CAP1_obs)^2) /
-  sum((complete_df$CAP1_obs - mean(complete_df$CAP1_obs))^2)
-r2_1to13 <- 1 - sum((complete_df$CAP1_model - complete_df$CAP1_smooth)^2) /
-  sum((complete_df$CAP1_smooth - mean(complete_df$CAP1_smooth))^2)
-
-# Shannon comparison
-shannon_compare <- ggplot(complete_df, aes(x = shannon_model, y = shannon_obs)) +
-  geom_point(aes(color = Temp), alpha = 0.9, size = 6) +
-    #geom_abline(slope = 1, intercept = 0, linetype = "dotted", color = "gray40", linewidth = 1) +  # 1:1 line
-  geom_smooth(method = "lm", se = FALSE, linetype = "dashed", color = "black", linewidth = 1.2) +  # regression line
-   scale_color_gradientn(
-    colors = c("steelblue", "lightgrey", "salmon"),
-    values = rescale(c(quantile(CAP1_ODE_res$Temp, 0.0, na.rm=TRUE),  # blue: more range
-                       quantile(CAP1_ODE_res$Temp, 0.30, na.rm=TRUE),   # very close to low → gold
-    						quantile(CAP1_ODE_res$Temp, 0.70, na.rm=TRUE),   # very close to high → gold
-                       quantile(CAP1_ODE_res$Temp, 1.0, na.rm=TRUE)))) +
-  labs(
-    x = "Model-Predicted Shannon Diversity",
-    y = "Observed Shannon Diversity",
-    color = "Temperature (°C)"
-  ) +
-  annotate("text",
-           x = 0.84,
-           y = 4,
-           label = paste0("R² (1:1) = ", round(r2_1to1, 3), 
-                          "\nR² (fit) = ", round(r2_val, 3)),
-           hjust = 0, vjust = 1.5, size = 5) +
-  theme_classic() +
-  theme(
-    panel.grid.major = element_blank(),
-    panel.grid.minor = element_blank(),
-    axis.line = element_line(color = "black"),
-    axis.ticks = element_line(color = "black")
-  )
-
-#CAP1 Comparison
-CAP1_compare <- ggplot(complete_df, aes(x = CAP1_model, y = CAP1_obs)) +
-   geom_point(aes(color = Temp), alpha = 0.9, size = 6) +
-  scale_color_gradientn(
-    colors = c("steelblue", "lightgrey", "salmon"),
-    values = rescale(c(quantile(CAP1_ODE_res$Temp, 0.0, na.rm=TRUE),  # blue: more range
-                       quantile(CAP1_ODE_res$Temp, 0.30, na.rm=TRUE),   # very close to low → gold
-    						quantile(CAP1_ODE_res$Temp, 0.70, na.rm=TRUE),   # very close to high → gold
-                       quantile(CAP1_ODE_res$Temp, 1.0, na.rm=TRUE)))) +
-   geom_abline(slope = 1, intercept = 0, linetype = "dotted", color = "gray40", linewidth = 1) +  # 1:1 line
-  geom_smooth(method = "lm", se = FALSE, linetype = "dashed", color = "black", linewidth = 1.2) +  # regression line
-  labs(
-    x = "Observed Composition",
-    y = "Model-Predicted Composition",
-    color = "Temperature (°C)"
-  ) +
-  annotate("text",
-           x = min(complete_df$CAP1_model),
-           y = max(complete_df$CAP1_obs),
-           label = paste0("R² (1:1) = ", round(r2_1to12, 3), 
-                          "\nR² (fit) = ", round(r2_val2, 3)),
-           hjust = 0, vjust = 1.5, size = 5) +
-  theme_classic() +
-  theme(
-    panel.grid.major = element_blank(),
-    panel.grid.minor = element_blank(),
-    axis.line = element_line(color = "black"),
-    axis.ticks = element_line(color = "black")
-  )
-
-CAP1_compare_smooth <- ggplot(complete_df, aes(x = CAP1_model, y = CAP1_smooth)) +
-  geom_point(aes(color = Temp), alpha = 0.9, size = 6) +
-  scale_color_gradientn(
-    colors = c("steelblue", "lightgrey", "salmon"),
-    values = rescale(c(quantile(CAP1_ODE_res$Temp, 0.0, na.rm=TRUE),  # blue: more range
-                       quantile(CAP1_ODE_res$Temp, 0.30, na.rm=TRUE),   # very close to low → gold
-    						quantile(CAP1_ODE_res$Temp, 0.70, na.rm=TRUE),   # very close to high → gold
-                       quantile(CAP1_ODE_res$Temp, 1.0, na.rm=TRUE)))) +
-   geom_abline(slope = 1, intercept = 0, linetype = "dotted", color = "gray40", linewidth = 1) +  # 1:1 line
-  geom_smooth(method = "lm", se = FALSE, linetype = "dashed", color = "black", linewidth = 1.2) +  # regression line
-  labs(
-    x = "Observed Composition",
-    y = "Model-Predicted Composition",
-    color = "Temperature (°C)"
-  ) +
-  annotate("text",
-           x = min(complete_df$CAP1_model),
-           y = max(complete_df$CAP1_smooth),
-           label = paste0("R² (1:1) = ", round(r2_1to13, 3), 
-                          "\nR² (fit) = ", round(r2_val3, 3)),
-           hjust = 0, vjust = 1.5, size = 5) +
-  theme_classic() +
-  theme(
-    panel.grid.major = element_blank(),
-    panel.grid.minor = element_blank(),
-    axis.line = element_line(color = "black"),
-    axis.ticks = element_line(color = "black")
-  )
-
-
-####---------------------------------------------------------------------####
-### Comparison of model predictions and observed smoothed dynamics
-plot_com <- (assembly_diss_cluster + assembly_diss_ODE)/
-(shannon_v_CAP12_smooth + shannon_v_CAP12_smooth_ODE)
-plot_com <- plot_com / (CAP1_compare_smooth + shannon_compare)
-
-#ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_SXX.pdf", plot = plot_com, width = 8, height = 8)
-####---------------------------------------------------------------------####
-
-## Data prepping for comparing of rates of change.
-dCap1MOD_dt <- with(comparison_df , {
-  fit <- smooth.spline(time[-1], CAP1_model[-1], spar = 0.4)
-  predict(fit, time, deriv = 1)$y
-})
-
-# Add to dataframe
-df_smooth_derivs <- df_smooth_derivs %>%
-  left_join(tibble(time = wide_ODE$time, dCap1MOD_dt = dCap1MOD_dt), by = "time")
-
-# Plot 1: dCAP1MOD/dt vs dTemp/dt
-p1_MOD <- ggplot(df_smooth_derivs, aes(x = dTemp_dt, y = dCap1MOD_dt)) +
-  geom_point(aes(size=richness, color=Temp)) +
-  geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "solid") +
-  geom_abline(slope = 1, intercept = 0, linetype = "dotted", color = "black") +
-  scale_color_gradientn(
-    colors = c("steelblue", "lightgrey", "salmon"),
-    values = rescale(c(quantile(df_smooth_derivs$Temp, 0.0),  # blue: more range
-                       quantile(df_smooth_derivs$Temp, 0.35),   # very close to low → gold
-    						quantile(df_smooth_derivs$Temp, 0.65),   # very close to high → gold
-                       quantile(df_smooth_derivs$Temp, 1.0)))) +                      
-  scale_x_continuous(limits = c(-2.2, 2.2),breaks = c(-2,-1, 0,1, 2)) +
-  scale_y_continuous(limits = c(-0.25, 0.25),breaks = c(-0.2,-0.1, 0,0.1, 0.2)) +
-  labs(
-  x = expression(dT/dt),
-  y = expression(dCAP1_mod/dt),
-  title = NULL) + 
-	theme_classic() +  # Clean theme
-  	theme(
-    		panel.grid.major = element_blank(),
-    		panel.grid.minor = element_blank(),
-    		axis.line = element_line(color = "black"),
-    		axis.ticks = element_line(color = "black")
-  	)
-  	  
-# Plot 2: dCAP1/dt vs Temp (prior state)
-p2_MOD <- ggplot(df_smooth_derivs, aes(x = Temp, y = dCap1MOD_dt)) +
-  geom_point(aes(color = Temp, size=richness)) +
-  #geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "solid") +
-  geom_abline(slope = 0, intercept = 0, linetype = "dotted", color = "black") +
-  #geom_abline(slope = 0.015, intercept = -0.16, linetype = "dotted", color = "black") +
-  #geom_abline(slope = 0.012, intercept = -0.33, linetype = "dotted", color = "black") +
-  scale_x_continuous(breaks = c(10,15, 20,25 , 30)) +
-  scale_y_continuous(limits = c(-0.25, 0.25),breaks = c(-0.2,-0.1, 0,0.1, 0.2)) +
-  scale_color_gradientn(
-    colors = c("steelblue", "lightgrey", "salmon"),
-    values = rescale(c(
-      quantile(df_smooth_derivs$Temp, 0.0, na.rm = TRUE),
-      quantile(df_smooth_derivs$Temp, 0.35, na.rm = TRUE),
-      quantile(df_smooth_derivs$Temp, 0.65, na.rm = TRUE),
-      quantile(df_smooth_derivs$Temp, 1.0, na.rm = TRUE)
-    ))
-  ) +
-  labs(
-    x = "Temperature",
-    y = expression(dCAP[1]/dt),
-    title = NULL
-  ) +
-  theme_classic() +
-  theme(
-    panel.grid.major = element_blank(),
-    panel.grid.minor = element_blank(),
-    axis.line = element_line(color = "black"),
-    axis.ticks = element_line(color = "black")
-  )
-
-# Sampled every 2 rows for simpler presentation of arrows
-df_smooth_derivs_subsampled <- df_smooth_derivs %>% 
-  slice(seq(1, n(), by = 2))
-  
-deriv_CAP1MOD_Temp_smooth  <- ggplot(df_smooth_derivs_subsampled, aes(x = Temp, y = dCap1MOD_dt)) + 
-		geom_segment(data=df_smooth_derivs_subsampled, aes(xend = lead(Temp), yend = lead(dCap1MOD_dt), color = Temp), 
-               arrow = grid::arrow(type = "closed", length = unit(0.1, "cm")),  # Smaller arrows 
-               alpha = 0.9,  # Add transparency to arrows
-               linewidth = 0.3) +
-  #geom_point(aes(color = Temp), size = 1) +
-  scale_color_gradientn(
-    colors = c("steelblue", "lightgrey", "salmon"),
-    values = rescale(c(quantile(df_joined$Temp, 0.0),  # blue: more range
-                       quantile(df_joined$Temp, 0.30),   # very close to low → gold
-    						quantile(df_joined$Temp, 0.70),   # very close to high → gold
-                       quantile(df_joined$Temp, 1.0)))) +
-  scale_x_continuous(breaks = c(10, 20, 30), labels=NULL) +
-  scale_y_continuous(breaks = c(-0.2, 0, 0.2), labels=NULL) +
-  labs(x = NULL, y = NULL) +
-  theme_classic() +
-  theme(
-    panel.grid.major = element_blank(),
-    panel.grid.minor = element_blank(),
-    axis.line = element_line(color = "black"),
-    axis.ticks = element_line(color = "black"),
-  	legend.position = "none",
-  	 panel.background = element_rect(fill = "transparent", color = NA),
-  plot.background  = element_rect(fill = "transparent", color = NA)
-  )
-
-deriv_1MOD_combined <- p2_MOD +
-  inset_element(deriv_CAP1MOD_Temp_smooth , 
-                left = 0, bottom = 0.7, right = 0.42, top = 1)
-
-deriv_CAP1MOD_deriv_Temp_smooth  <- ggplot(
-		df_smooth_derivs_subsampled, aes(x = dTemp_dt, y = dCap1MOD_dt)) + 
-		geom_segment(data=df_smooth_derivs_subsampled, 
-			aes(xend = lead(dTemp_dt), yend = lead(dCap1MOD_dt), color = Temp), 
-               	arrow = grid::arrow(type = "closed", length = unit(0.1, "cm")),  # Smaller arrows 
-               	alpha = 0.9,  # Add transparency to arrows
-               	linewidth = 0.3) +
-  #geom_point(aes(color = Temp), size = 1) +
-  scale_color_gradientn(
-    colors = c("steelblue", "lightgrey", "salmon"),
-    values = rescale(c(quantile(df_joined$Temp, 0.0),  # blue: more range
-                       quantile(df_joined$Temp, 0.30),   # very close to low → gold
-    						quantile(df_joined$Temp, 0.70),   # very close to high → gold
-                       quantile(df_joined$Temp, 1.0)))) +
-  scale_x_continuous(breaks = c(-2, 0, 2), labels=NULL) +
-  scale_y_continuous(breaks = c(-0.2, 0, 0.2), labels=NULL) +
-  labs(x = NULL, y = NULL) +
-  theme_classic() +
-  theme(
-    panel.grid.major = element_blank(),
-    panel.grid.minor = element_blank(),
-    axis.line = element_line(color = "black"),
-    axis.ticks = element_line(color = "black"),
-  	legend.position = "none",
-  	 panel.background = element_rect(fill = "transparent", color = NA),
-  plot.background  = element_rect(fill = "transparent", color = NA)
-  )
-
-deriv_2MOD_combined <- p1 +
-  inset_element(deriv_CAP1MOD_deriv_Temp_smooth , 
-                left = 0.00, bottom = 0.7, right = 0.42, top = 1)
-
-
-comparison_df <- df_smooth_derivs %>% dplyr::select(dCap1MOD_dt,dTemp_dt, time) %>%
-					dplyr::left_join(comparison_df, ., by = "time")
-
-dCap1_smooth_dt <- with(comparison_df , {
-  fit <- smooth.spline(time, CAP1_smooth, spar = 0.4)
-  predict(fit, time, deriv = 1)$y
-})
-comparison_df$dCap1_smooth_dt <- dCap1_smooth_dt
-
-# Fit the regression model and extract R²
-dC_dt_fit <- lm(dCap1_smooth_dt ~ dCap1MOD_dt, data = comparison_df)
-dC_dt_fit_r2 <- summary(dC_dt_fit)$r.squared
-dCdt_1to1_r2 <- 1-sum((comparison_df$dCap1_smooth_dt - comparison_df$dCap1MOD_dt)^2) /
-  sum((comparison_df$dCap1_smooth_dt - mean(comparison_df$dCap1_smooth_dt))^2)
-
-
-dCAP1dt_compare_smooth <- ggplot(comparison_df, aes(x = dCap1MOD_dt, y = dCap1_smooth_dt)) +
-	geom_point(aes(color = Temp), alpha = 0.9, size = 6) +
-  geom_abline(slope = 1, intercept = 0, linetype = "dotted", color = "gray40", linewidth = 1) +  # 1:1 line
-  geom_smooth(method = "lm", se = FALSE, linetype = "dashed", color = "black", linewidth = 1.2) +  # regression line
-  scale_color_gradientn(
-    colors = c("steelblue", "lightgrey", "salmon"),
-    values = rescale(c(quantile(df_joined$Temp, 0.0),  # blue: more range
-                       quantile(df_joined$Temp, 0.30),   # very close to low → gold
-    						quantile(df_joined$Temp, 0.70),   # very close to high → gold
-                       quantile(df_joined$Temp, 1.0)))) +
-  labs(
-    x = "Model-Predicted Change in Composition",
-    y = "Observed Change Composition (smoothed)",
-    color = "Temperature (°C)"
-  ) +
-  annotate("text",
-           x = min(comparison_df$dCap1MOD_dt),
-           y = max(comparison_df$dCap1_smooth_dt),
-           label = paste0("R² (1:1) = ", round(dCdt_1to1_r2, 3), 
-                          "\nR² (fit) = ", round(dC_dt_fit_r2, 3)),
-           hjust = 0, vjust = 1.5, size = 5) +
-  theme_classic() +
-  theme(
-    panel.grid.major = element_blank(),
-    panel.grid.minor = element_blank(),
-    axis.line = element_line(color = "black"),
-    axis.ticks = element_line(color = "black")
-  )
-
-
-###-------------------------------------------------------------------------####
-### -----Shows that model is doing a great job at fitting the data----- ### 
-plot_com <- (CAP1_compare + dCAP1dt_compare_smooth + shannon_compare )
-
-#ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_4/Fig_4b.pdf", plot = plot_com, width = 18.8, height = 4)
-###-------------------------------------------------------------------------####
-
-
-
-
-#####################################################################################
-LV_full_abundance <- function(time, state, parameters) {
-  with(as.list(c(state, parameters)), {
-    temp <- TempInterp(time)
-
-    r1 <- 1.823 + 0.267 * temp
-    r2 <- 0.829 - 0.0478 * temp
-    r3 <- 0.669 - 0.005 * temp
-
-    dN1 <- N1 * (r1 + alpha11*N1 + alpha12*N2 + alpha13*N3)
-    dN2 <- N2 * (r2 + alpha21*N1 + alpha22*N2 + alpha23*N3)
-    dN3 <- N3 * (r3 + alpha31*N1 + alpha32*N2 + alpha33*N3)
-
-    list(c(N1 = dN1, N2 = dN2, N3 = dN3))
-  })
-}
-
-
-## Functions:
-species <- c("N1", "N2", "N3")
-
-get_r <- function(temp) {
-  c(
-    N1 = 1.823 + 0.267*temp,
-    N2 = 0.829 - 0.0478*temp,
-    N3 = 0.669 - 0.005*temp
-  )
-}
-
-get_A <- function(pars) {
-  matrix(
-    c(
-      pars["alpha11"], pars["alpha12"], pars["alpha13"],
-      pars["alpha21"], pars["alpha22"], pars["alpha23"],
-      pars["alpha31"], pars["alpha32"], pars["alpha33"]
-    ),
-    nrow = 3,
-    byrow = TRUE,
-    dimnames = list(species, species)
-  )
-}
-
-## ---- Analytic equilibrium for any subset ----
-
-solve_equilibrium_subset <- function(temp, pars, present) {
-  r <- get_r(temp)
-  A <- get_A(pars)
-
-  N_eq <- setNames(rep(0, length(species)), species)
-
-  A_sub <- A[present, present, drop = FALSE]
-  r_sub <- r[present]
-
-  if (abs(det(A_sub)) < 1e-10) {
-    N_eq[] <- NA_real_
-    return(N_eq)
-  }
-
-  N_eq[present] <- as.numeric(solve(A_sub, -r_sub))
-  N_eq
-}
-
-## ---- Full ecological Jacobian including invasion eigenvalues ----
-
-jacobian_gLV_equilibrium <- function(N_eq, temp, pars, present) {
-  r <- get_r(temp)
-  A <- get_A(pars)
-
-  absent <- setdiff(species, present)
-
-  J_present <- diag(N_eq[present], nrow = length(present)) %*%
-    A[present, present, drop = FALSE]
-
-  if (length(absent) == 0) {
-    eig <- eigen(J_present)$values
-  } else {
-    invasion_rates <- r[absent] +
-      A[absent, present, drop = FALSE] %*% N_eq[present]
-
-    eig <- c(
-      eigen(J_present)$values,
-      as.numeric(invasion_rates)
-    )
-  }
-
-  eig
-}
-
-## ---- Compute all analytic equilibria at one temperature ----
-
-all_equilibria_at_T <- function(temp, pars) {
-  subsets <- list(
-    c("N1"),
-    c("N2"),
-    c("N3"),
-    c("N1", "N2"),
-    c("N1", "N3"),
-    c("N2", "N3"),
-    c("N1", "N2", "N3")
-  )
-
-  purrr::map_dfr(subsets, function(present) {
-    N_eq <- solve_equilibrium_subset(temp, pars, present)
-
-    if (any(is.na(N_eq[present]))) return(NULL)
-
-    eig <- jacobian_gLV_equilibrium(N_eq, temp, pars, present)
-
-    tibble::tibble(
-      Temp = temp,
-      equilibrium_type = paste(present, collapse = "+"),
-      N1_eq = N_eq["N1"],
-      N2_eq = N_eq["N2"],
-      N3_eq = N_eq["N3"],
-      biologically_valid = all(N_eq[present] > 0),
-      strictly_positive_present = all(N_eq[present] > 0),
-      max_Re_eig = max(Re(eig)),
-      locally_stable = all(Re(eig) < 0),
-      has_imaginary = any(abs(Im(eig)) > 1e-8),
-      max_abs_Im = max(abs(Im(eig))),
-      eigen_index = list(seq_along(eig)),
-      Re_eig = list(Re(eig)),
-      Im_eig = list(Im(eig))
-    )
-  })
-}
-
-## ---- Scan temperatures analytically ----
-
-posterior_pars <- posterior_draws %>%
-  dplyr::summarise(dplyr::across(everything(), mean)) %>%
-  unlist()
-
-Tmin <- 8
-Tmax <- 30
-temps <- seq(Tmin, Tmax, by = 0.2)
-
-eq_scan <- purrr::map_dfr(
-  temps,
-  ~ all_equilibria_at_T(.x, posterior_pars)
+cluster_dynamics <- cluster_dynamics %>%
+  dplyr::mutate(cluster = as.numeric(as.character(cluster))) # this safely converts factor levels
+
+# Join datasets
+combined_df <- dplyr::left_join(
+  cluster_dynamics, plot_df_exp, by = c("time", "cluster")
 )
 
-## ----Long-format eigenvalue data ----
+plot_colors <- if (all(as.character(1:3) %in% names(cluster_colors))) {
+  unname(cluster_colors[as.character(1:3)])
+} else {
+  unname(cluster_colors[1:3])
+}
 
-eq_eigs <- eq_scan %>%
-  tidyr::unnest(c(eigen_index, Re_eig, Im_eig))
-
-## ---- Bistability summary ----
-
-bistability_scan <- eq_scan %>%
-  dplyr::filter(biologically_valid, strictly_positive_present) %>%
-  dplyr::group_by(Temp) %>%
-  dplyr::summarise(
-    n_valid_equilibria = dplyr::n(),
-    n_stable_equilibria = sum(locally_stable),
-    stable_equilibria = paste(equilibrium_type[locally_stable], collapse = "; "),
-    bistable = n_stable_equilibria >= 2,
-    any_imaginary = any(has_imaginary),
-    .groups = "drop"
-  )
-
-## ONLY N1+N2+N3 and N1+N2 overlayed
-
-## ---- Eigenvalue plot ----
-
-eq_eigs_selected <- eq_eigs %>%
-  dplyr::filter(equilibrium_type %in% c("N1+N2", "N1+N2+N3")) %>%
-  dplyr::mutate(
-    equilibrium_type = factor(
-      equilibrium_type,
-      levels = c("N1+N2+N3", "N1+N2")
-    ),
-    branch_valid = biologically_valid & strictly_positive_present
-  )
-
-Fig1 <- ggplot() +
+dyn2 <- ggplot() +
   geom_line(
-    data = eq_eigs_selected %>% dplyr::filter(branch_valid),
-    aes(
-      x = Temp,
-      y = Re_eig,
-      group = interaction(equilibrium_type, eigen_index),
-      color = Temp
-    ),
-    linewidth = 1.1,
-    lineend = "round"
+  	data = cluster_dynamics,
+  	aes(time, cluster_abundance, color = factor(cluster)),
+  	linewidth = 1.5,
+  	alpha = 0.25
   ) +
   geom_line(
-    data = eq_eigs_selected %>% dplyr::filter(!branch_valid),
-    aes(
-      x = Temp,
-      y = Re_eig,
-      group = interaction(equilibrium_type, eigen_index)
-    ),
-    color = "grey50",
-    linewidth = 0.8,
-    linetype = "dotted",
-    lineend = "round"
+    data = plot_df_exp,
+    aes(time, Predicted, color = factor(cluster)),
+    linewidth = 1.2
+  ) +
+  scale_color_manual(
+    values = setNames(plot_colors, as.character(1:3)),
+    breaks = as.character(1:3),
+    labels = c("Summer", "Core", "Winter")
+  ) +
+  labs(x = "Time", y = "Cluster abundance", color = "Cluster") +
+  theme_classic(base_size = 16) +
+  theme(
+    axis.line = element_line(color = "black"),
+    axis.ticks = element_line(color = "black"),
+    axis.text = element_text(color = "black")
+  )
+
+dyn10 <- ggplot(plot_df, aes(time, colour = Species)) +
+  geom_line(aes(y = Observed), alpha = 0.35, linewidth = 1) +
+  geom_line(aes(y = Predicted), linewidth = 1.8) +
+  scale_color_manual(
+    values = setNames(plot_colors, sp),
+    breaks = sp,
+    labels = c("Summer", "Core", "Winter")
+  ) +
+  labs(x = "Time (weeks)", y = "Log abundance", colour = "Cluster") +
+  theme_classic(base_size = 16) +
+  theme(
+    axis.line = element_line(color = "black"),
+    axis.ticks = element_line(color = "black"),
+    axis.text = element_text(color = "black")
+  )
+
+print(dyn2)
+print(dyn10)
+
+
+#####################################################################################################
+## Multi-start ensemble (Fig 4)
+
+
+# SETTINGS
+set.seed(456)
+n_initial <- 50
+n_candidates <- 5
+jump_sizes <- c(0.05, 0.1, 0.25, 0.5, 1, 2)
+start_scales <- c(0.1, 0.3, 1)
+keep_ratio <- 1.10
+nm_evaluations <- 600
+lm_iterations <- 300
+report_every <- 50
+max_attempts <- 100
+eig_tol <- 1e-7
+checkpoint <- paste0("LV_ensemble_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".rds")
+
+# DATA AND MODEL
+sp <- paste0("N", 1:3)
+cn <- paste0("c", 1:3)
+tn <- paste0("beta", 1:3)
+bn <- paste0("b", rep(1:3, each=3), rep(1:3, 3))
+pn <- c(cn, tn, bn)
+obs_ens <- as.matrix(bayes_df[, sp])
+times_ens <- bayes_df$time
+y0_ens <- setNames(as.numeric(obs_ens[1, ]), sp)
+ref_ens <- colMeans(obs_ens)
+T_values <- vapply(times_ens, TempInterp, numeric(1))
+Tref_ens <- mean(T_values)
+T_sd <- sd(T_values)
+stopifnot(all(is.finite(obs_ens)), all(is.finite(times_ens)),
+          all(diff(times_ens) > 0), all(is.finite(T_values)),
+          all(is.finite(bayes_df$Temp)), is.finite(T_sd), T_sd > 0)
+T_check <- vapply(bayes_df$Temp, Temp_C_to_model, numeric(1))
+if (any(!is.finite(T_check)) ||
+    max(abs(T_check - T_values)) > 1e-6*max(1, max(abs(T_values))))
+  stop("Temp_C_to_model does not match TempInterp at the observed times.")
+
+X <- exp(sweep(obs_ens, 2, ref_ens, "-"))
+mean_growth <- (obs_ens[nrow(obs_ens), ] - obs_ens[1, ])/diff(range(times_ens))
+parameter_floor <- setNames(c(rep(0.05, 3), rep(0.05/T_sd, 3), rep(0.05, 9)), pn)
+
+#Ensemble function
+LV_ensemble <- function(time, state, parameters) {
+  r <- parameters[cn] + parameters[tn]*(TempInterp(time) - Tref_ens)
+  B <- matrix(parameters[bn], 3, 3, byrow=TRUE)
+  dy <- as.numeric(r + B %*% exp(state - ref_ens))
+  if (any(!is.finite(dy))) stop("Nonfinite derivative")
+  list(dy)
+}
+
+# Solver function
+simulate_ensemble <- function(p) {
+  if (any(!is.finite(p))) return(NULL)
+  out <- tryCatch(suppressWarnings(deSolve::ode(
+    y=y0_ens, times=times_ens, func=LV_ensemble, parms=p,
+    rtol=1e-8, atol=1e-8, maxsteps=5000)), error=function(e) NULL)
+  if (is.null(out)) return(NULL)
+  status <- attr(out, "istate")
+  if ((length(status) && status[1] < 0) || nrow(out) != length(times_ens) ||
+      any(!is.finite(out))) return(NULL)
+  if (!isTRUE(all.equal(as.numeric(out[, "time"]), as.numeric(times_ens)))) return(NULL)
+  out
+}
+
+# Init starts
+random_start <- function(scale) {
+  B <- matrix(runif(9, -scale, scale), 3, 3)
+  beta <- runif(3, -scale, scale)/T_sd
+  c0 <- mean_growth - as.numeric(B %*% colMeans(X))
+  c(setNames(c0, cn), setNames(beta, tn), setNames(as.vector(t(B)), bn))
+}
+
+# CHECKPOINTS AND FITTING ('cause computationally intensive)
+ensemble_pars <- list()
+starting_pars <- list()
+fit_table <- tibble()
+current_ens <- NULL
+save_progress <- function() {
+  saveRDS(list(pars=ensemble_pars, starts=starting_pars, fits=fit_table,
+    current=current_ens, log_ref=ref_ens, T_ref=Tref_ens, state0=y0_ens,
+    times=times_ens, temperature_C=bayes_df$Temp, temperature_model=T_values,
+    Temp_C_to_model=Temp_C_to_model, keep_ratio=keep_ratio,
+    random_seed=.Random.seed), checkpoint)
+}
+cat("Checkpoint:", checkpoint, "\n")
+
+## Runs fitting procedure
+run_fit <- function(id, stage, parent=NA_integer_, jump=NA_real_, scale=NA_real_) {
+  cat("\n", stage, " | fit ", id, " | finding starting point\n", sep="")
+  p0 <- NULL
+  for (attempt in seq_len(max_attempts)) {
+    if (is.na(parent)) candidate <- random_start(scale) else {
+      base <- ensemble_pars[[parent]]
+      candidate <- base + rnorm(length(base), 0, jump*pmax(abs(base), parameter_floor))
+    }
+    out <- simulate_ensemble(candidate)
+    if (!is.null(out)) { p0 <- candidate; break }
+    if (attempt %% 10 == 0) {
+      cat("  Starting guesses tried:", attempt, "\n"); flush.console()
+    }
+  }
+  if (is.null(p0)) {
+    fit_table <<- bind_rows(fit_table, tibble(id=id, Stage=stage, Parent=parent,
+      Jump=jump, SSR=Inf, Evaluations=0L, Failed=attempt,
+      Status="No integrable starting point"))
+    save_progress()
+    return(invisible(NULL))
+  }
+  starting_pars[[id]] <<- p0
+  best_par <- p0
+  best_SSR <- sum((out[, sp] - obs_ens)^2)
+  evaluations <- failed <- 0L
+  started <- Sys.time()
+  method <- "Nelder-Mead"
+
+  cost <- function(p) {
+    evaluations <<- evaluations + 1L
+    out <- simulate_ensemble(p)
+    if (is.null(out)) {
+      failed <<- failed + 1L
+      residuals <- rep(1e10, length(obs_ens))
+    } else {
+      residuals <- as.vector(out[, sp] - obs_ens)
+      SSR <- sum(residuals^2)
+      if (is.finite(SSR) && SSR < best_SSR) { best_SSR <<- SSR; best_par <<- p }
+    }
+    current_ens <<- list(id=id, Stage=stage, Parent=parent, method=method,
+      par=best_par, SSR=best_SSR, Evaluations=evaluations, Failed=failed)
+    if (evaluations == 1L || evaluations %% report_every == 0L) {
+      cat(sprintf("Fit %d | %s | evaluations %d | failed %d | best SSR %.5f | %.1f min\n",
+        id, method, evaluations, failed, best_SSR,
+        as.numeric(difftime(Sys.time(), started, units="mins"))))
+      flush.console(); save_progress()
+    }
+    residuals
+  }
+
+  status <- character()
+  for (method in c("Nelder-Mead", "Marq")) {
+    control <- if (method == "Nelder-Mead")
+      list(maxit=nm_evaluations, reltol=1e-8) else
+      list(maxiter=lm_iterations, maxfev=2*lm_iterations*(length(pn)+1),
+           nprint=0, ftol=1e-8, ptol=1e-8, epsfcn=1e-6)
+    fit <- tryCatch(FME::modFit(f=cost, p=best_par, method=method,
+      control=control, hessian=FALSE), error=function(e) {
+        message(method, ": ", conditionMessage(e)); NULL
+      }, interrupt=function(e) { save_progress(); stop(e) })
+    if (!is.null(fit)) cost(fit$par)
+    msg <- if (is.null(fit)) "error; best evaluated point kept" else
+      if (length(fit$message)) paste(fit$message, collapse=" ") else
+        paste("convergence code", fit$convergence)
+    status <- c(status, paste(method, msg, sep=": "))
+  }
+  ensemble_pars[[id]] <<- best_par
+  fit_table <<- bind_rows(fit_table, tibble(id=id, Stage=stage, Parent=parent,
+    Jump=jump, SSR=best_SSR, Evaluations=evaluations, Failed=failed,
+    Status=paste(status, collapse="; ")))
+  current_ens <<- NULL
+  save_progress()
+  cat("Finished fit", id, "| SSR:", signif(best_SSR, 7), "\n")
+}
+
+# INDEPENDENT STARTS
+for (k in seq_len(n_initial)) {
+  cat("\nIndependent start", k, "of", n_initial, "\n")
+  run_fit(k, "Independent", scale=start_scales[1 + (k-1) %% length(start_scales)])
+}
+candidates <- fit_table %>% filter(is.finite(SSR)) %>% arrange(SSR) %>%
+  slice_head(n=n_candidates)
+if (!nrow(candidates)) stop("No valid fits. Inspect the starting ranges and solver output.")
+print(candidates %>% select(id, SSR, Status), n=Inf, width=Inf)
+
+# SIX PERTURBATIONS OF EACH CANDIDATE
+children <- expand.grid(Parent=candidates$id, Jump=jump_sizes)
+for (j in seq_len(nrow(children))) {
+  cat("\nPerturbed start", j, "of", nrow(children), "\n")
+  run_fit(n_initial+j, "Perturbed", parent=children$Parent[j], jump=children$Jump[j])
+}
+fit_table <- fit_table %>% arrange(SSR) %>% mutate(
+  Rank=row_number(), SSR_ratio=SSR/min(SSR),
+  Retained=is.finite(SSR) & SSR <= keep_ratio*min(SSR),
+  RMSE=sqrt(SSR/length(obs_ens)))
+save_progress()
+print(fit_table, n=Inf, width=Inf)
+cat("\nRetained", sum(fit_table$Retained), "of", sum(is.finite(fit_table$SSR)),
+    "valid fits within 10% of the best SSR.\n")
+
+# PREDICTIONS AND FIT METRICS FOR THE RETAINED ENSEMBLE
+fit_table <- fit_table %>%
+  arrange(SSR) %>%
+  mutate(
+    Rank = row_number(),
+    SSR_ratio = SSR/min(SSR[is.finite(SSR)]),
+    Retained = is.finite(SSR) & SSR_ratio <= 1.10
+  )
+
+ids <- fit_table$id[fit_table$Retained]
+best_id <- ids[1]
+
+print(fit_table %>% filter(Retained) %>% select(id, SSR, SSR_ratio))
+predictions <- bind_rows(lapply(ids, function(id) {
+  cat("Predicting fit", id, "\n")
+  out <- simulate_ensemble(ensemble_pars[[id]])
+  if (is.null(out)) stop(paste("Prediction failed for fit", id))
+  as.data.frame(out) %>% pivot_longer(all_of(sp), names_to="Species",
+    values_to="Predicted") %>% mutate(id=id)
+}))
+observed <- bayes_df %>% select(time, all_of(sp)) %>%
+  pivot_longer(-time, names_to="Species", values_to="Observed")
+species_metrics <- predictions %>% left_join(observed, by=c("time", "Species")) %>%
+  group_by(id, Species) %>% summarise(SSR=sum((Predicted-Observed)^2),
+    RMSE=sqrt(mean((Predicted-Observed)^2)),
+    R2=if (sum((Observed-mean(Observed))^2) > 0)
+      1-SSR/sum((Observed-mean(Observed))^2) else NA_real_, .groups="drop")
+
+# STABILITY ACROSS THE OBSERVED TEMPERATURE RANGE (°C)
+temps_ens <- seq(min(bayes_df$Temp), max(bayes_df$Temp), length.out=201)
+subsets <- unlist(lapply(1:3, function(k) combn(1:3, k, simplify=FALSE)), recursive=FALSE)
+
+# Find equilibria symbolically, compute stability 
+equilibria_at_T <- function(p, Tc) {
+  B <- matrix(p[bn], 3, 3, byrow=TRUE)
+  r <- unname(p[cn] + p[tn]*(Temp_C_to_model(Tc) - Tref_ens))
+  bind_rows(lapply(subsets, function(s) {
+    x <- numeric(3)
+    solution <- tryCatch(solve(B[s, s, drop=FALSE], -r[s]), error=function(e) NULL)
+    valid <- NA; max_eig <- NA_real_; N <- rep(NA_real_, 3)
+    if (!is.null(solution) && all(is.finite(solution))) {
+      x[s] <- solution
+      valid <- all(solution > 0)
+      J <- diag(as.numeric(r + B %*% x), 3) + diag(x, 3) %*% B
+      max_eig <- tryCatch(max(Re(eigen(J, only.values=TRUE)$values)),
+                          error=function(e) NA_real_)
+      N <- x*exp(ref_ens)
+    }
+    tibble(Temp=Tc, Equilibrium=paste(sp[s], collapse="+"), Valid=valid,
+      Stable=max_eig < -eig_tol, Near_zero=abs(max_eig) <= eig_tol,
+      max_Re_eig=max_eig, N1=N[1], N2=N[2], N3=N[3])
+  }))
+}
+
+# scan stability
+stability_list <- vector("list", length(ids))
+for (j in seq_along(ids)) {
+  id <- ids[j]
+  cat("Stability scan", j, "of", length(ids), "| fit", id, "\n"); flush.console()
+  stability_list[[j]] <- bind_rows(lapply(temps_ens, function(Tc)
+    equilibria_at_T(ensemble_pars[[id]], Tc))) %>% mutate(id=id)
+}
+
+# Prep data for plotting
+equilibrium_ensemble <- bind_rows(stability_list)
+stability_ensemble <- equilibrium_ensemble %>% group_by(id, Temp) %>% summarise(
+  Unresolved=any(is.na(Valid) | (Valid & is.na(Stable))),
+  n_valid=sum(Valid, na.rm=TRUE), n_stable=sum(Valid & Stable, na.rm=TRUE),
+  Coexistence=any(Valid & Stable & Equilibrium == "N1+N2+N3", na.rm=TRUE),
+  Near_boundary=any(Valid & Near_zero, na.rm=TRUE), .groups="drop") %>%
+  mutate(Bistable=n_stable >= 2, Outcome=case_when(
+    Bistable ~ "Multiple stable equilibria", Unresolved ~ "Unresolved",
+    Near_boundary ~ "Near-zero eigenvalue", Coexistence ~ "Stable coexistence",
+    n_stable == 1 ~ "One stable boundary equilibrium",
+    TRUE ~ "No stable nonempty equilibrium")) %>%
+  left_join(select(fit_table, id, Rank, SSR_ratio), by="id")
+behavior_summary <- stability_ensemble %>% group_by(id) %>% summarise(
+  Any_bistability=any(Bistable), Coexistence_fraction=mean(Coexistence),
+  Unresolved_temperatures=sum(Unresolved), .groups="drop") %>%
+  left_join(fit_table, by="id")
+print(behavior_summary, n=Inf, width=Inf)
+
+# ONE COMBINED FIGURE
+base_theme <- theme_classic(base_size=13) + theme(
+  axis.line=element_line(color="black"), axis.ticks=element_line(color="black"),
+  axis.text=element_text(color="black"), strip.background=element_blank(),
+  strip.text=element_text(size=15, face="bold"))
+best_metrics <- species_metrics %>% filter(id == best_id) %>%
+  mutate(label=sprintf("Best fit: R² = %.2f\nRMSE = %.3f", R2, RMSE))
+
+## Plot ensemble fits in log space 
+p_ensemble <- ggplot() +
+  geom_line(data=predictions, aes(time, Predicted, group=interaction(id, Species)),
+    color="steelblue", alpha=.3, linewidth=.6) +
+  geom_line(data=filter(predictions, id == best_id), aes(time, Predicted),
+    color="firebrick", linewidth=1) +
+  geom_point(data=observed, aes(time, Observed), size=1.5, alpha=.6) +
+  geom_text(data=best_metrics, aes(x=-Inf, y=Inf, label=label),
+    hjust=-.05, vjust=1.1, size=3.2) +
+  facet_wrap(~Species, scales="free_y", ncol=3,
+    labeller=as_labeller(c(N1="Summer", N2="Core", N3="Winter"))) +
+  scale_y_continuous(expand=expansion(mult=c(.05, .2))) + base_theme +
+  labs(x="Time (weeks)", y="Log abundance",
+    subtitle="Blue: retained fits; red: best fit; points: observations")
+
+## Ranking of all models, in blue those retained (22, shown in main text)
+p_ranking <- ggplot(filter(fit_table, is.finite(SSR)), aes(Rank, SSR, color=Retained)) +
+  geom_line(color="grey65") + geom_point(size=2) +
+  geom_hline(yintercept=min(fit_table$SSR)*keep_ratio, linetype="dashed") +
+  scale_y_log10() + scale_color_manual(values=c("FALSE"="grey65", "TRUE"="steelblue")) +
+  base_theme + theme(legend.position="bottom") +
+  labs(x="Fit rank (all fits)", y="SSR (log scale)", color="Retained")
+
+# Number of equilibria across models
+p_equilibria <- ggplot(stability_ensemble,
+  aes(Temp, ifelse(Unresolved, NA_real_, n_stable), group=id)) +
+  geom_step(color="steelblue", alpha=.3, linewidth=.7) +
+  geom_step(data=filter(stability_ensemble, id == best_id), color="firebrick", linewidth=1) +
+  geom_hline(yintercept=2, linetype="dashed", color="grey40") +
+  scale_y_continuous(breaks=0:max(2, stability_ensemble$n_stable)) + base_theme +
+  labs(x="Temperature (°C)", y="Number of stable nonempty equilibria",
+    subtitle="One line per retained fit; red: best fit")
+
+##---------------------------------------------------------------------------------------------- 
+## Stability polot (FIG 4f)
+stability_plot <- stability_ensemble %>% mutate(Fit=factor(id, levels=rev(ids)))
+p_stability <- ggplot(stability_plot, aes(Temp, Fit, fill=Outcome)) +
+  geom_tile(width=diff(temps_ens)[1], height=.9) +
+  scale_fill_manual(values=c("Stable coexistence"="steelblue",
+    "One stable boundary equilibrium"="goldenrod", "Multiple stable equilibria"="firebrick",
+    "No stable nonempty equilibrium"="grey80", "Near-zero eigenvalue"="purple",
+    "Unresolved"="black")) + base_theme + theme(legend.position="bottom") +
+  guides(fill=guide_legend(nrow=2, byrow=TRUE)) +
+  labs(x="Temperature (°C)", y="Retained fit ID (best at top)", fill=NULL)
+##---------------------------------------------------------------------------------------------- 
+
+
+
+# SAVE RESULTS AND THE COMBINED FIGURE
+ensemble_results <- list(pars=ensemble_pars, starts=starting_pars, fits=fit_table,
+  predictions=predictions, metrics=species_metrics, equilibria=equilibrium_ensemble,
+  stability=stability_ensemble, summary=behavior_summary, log_ref=ref_ens,
+  T_ref=Tref_ens, state0=y0_ens, times=times_ens, temperature_C=bayes_df$Temp,
+  temperature_model=T_values, Temp_C_to_model=Temp_C_to_model, figure=ensemble_figure)
+saveRDS(ensemble_results, sub("\\.rds$", "_results.rds", checkpoint))
+
+ensemble_exp <- predictions %>%
+  mutate(
+    Predicted = exp(Predicted),
+    cluster = match(as.character(Species), paste0("N", 1:3))
+  )
+
+## Fig 4A (Combined ensemble fits in natural scale)
+dyn2 <- ggplot() +
+  geom_line(
+    data = cluster_dynamics,
+    aes(time, cluster_abundance, color = factor(cluster)),
+    linewidth = 1.5,
+    alpha = 0.25
+  ) +
+  geom_line(
+    data = ensemble_exp,
+    aes(time, Predicted, color = factor(cluster),
+        group = interaction(id, cluster)),
+    linewidth = 1.2,
+    alpha = 0.4
+  ) +
+  scale_color_manual(
+    values = setNames(plot_colors, as.character(1:3)),
+    breaks = as.character(1:3),
+    labels = c("Summer", "Core", "Winter")
+  ) +
+  labs(x = "Time", y = "Cluster abundance", color = "Cluster") +
+  theme_classic(base_size = 16) +
+  theme(
+    axis.line = element_line(color = "black"),
+    axis.ticks = element_line(color = "black"),
+    axis.text = element_text(color = "black")
+  )
+
+## SSR from all models
+ssr_all <- p_ranking$data %>%
+  dplyr::select(id, SSR) %>%
+  dplyr::arrange(SSR)
+
+print(ssr_all, n = Inf)
+
+##-----------------------------------------------------------------------------------------------
+##----- Local stability analysis for the best fit model:
+
+fit_id <- 61 ## the one with best SSR
+stopifnot(fit_id %in% fit_table$id[is.finite(fit_table$SSR)])
+
+temps_fig1 <- seq(-1, 35, by=0.2)
+
+eq_fig1 <- bind_rows(lapply(temps_fig1, function(Tc)
+  equilibria_at_T(ensemble_pars[[fit_id]], Tc))) %>%
+  rename(equilibrium_type=Equilibrium, branch_valid=Valid) %>%
+  group_by(equilibrium_type) %>%
+  arrange(Temp, .by_group=TRUE) %>%
+  mutate(segment=cumsum(coalesce(branch_valid != lag(branch_valid), TRUE))) %>%
+  ungroup()
+
+p <- ensemble_pars[[fit_id]]
+
+eq_extinction <- tibble::tibble(
+  Temp = sort(unique(eq_fig1$Temp)),
+  equilibrium_type = "Extinction (0,0,0)",
+  branch_valid = TRUE,
+  segment = 1L
+)
+
+eq_extinction$max_Re_eig <- vapply(eq_extinction$Temp, function(Tc) {
+  max(unname(p[paste0("c", 1:3)] +
+    p[paste0("beta", 1:3)]*(Temp_C_to_model(Tc) - Tref_ens)))
+}, numeric(1))
+
+eq_fig1 <- eq_fig1 %>%
+  dplyr::filter(!equilibrium_type %in% c("Extinction", "Extinction (0,0,0)")) %>%
+  dplyr::bind_rows(eq_extinction)
+
+## Bifurcation plot for all equilibria (FIG S7)
+Fig1 <- ggplot() +
+  annotate("rect",
+    xmin = min(bayes_df$Temp, na.rm = TRUE),
+    xmax = max(bayes_df$Temp, na.rm = TRUE),
+    ymin = -Inf, ymax = Inf,
+    fill = "grey70", alpha = 0.3
+  ) +
+  geom_line(
+    data = eq_fig1 %>% filter(branch_valid),
+    aes(Temp, max_Re_eig,
+        group = interaction(equilibrium_type, segment), color = Temp),
+    linewidth = 1.1, lineend = "round"
+  ) +
+  geom_line(
+    data = eq_fig1 %>% filter(!branch_valid),
+    aes(Temp, max_Re_eig,
+        group = interaction(equilibrium_type, segment)),
+    color = "grey50", linewidth = 0.8,
+    linetype = "dotted", lineend = "round"
   ) +
   geom_hline(
-    yintercept = 0,
-    linetype = "dashed",
-    linewidth = 0.6,
-    color = "black"
+    yintercept = 0, linetype = "dashed",
+    linewidth = 0.6, color = "black"
   ) +
-  facet_wrap(
-    ~equilibrium_type,
-    scales = "free_y",
-    ncol = 1
-  ) +
-  scale_color_gradient(
-    low = "steelblue",
-    high = "firebrick"
-  ) +
+  facet_wrap(~equilibrium_type, scales = "fixed", ncol = 2) +
+  coord_cartesian(ylim = c(-0.5, 0.5), expand = FALSE) +
+  scale_color_gradient(low = "steelblue", high = "firebrick") +
   labs(
-    x = "Temperature",
-    y = "Real part of eigenvalue",
-    color = "Temperature"
+    x = "Temperature (°C)",
+    y = "Maximum real part of eigenvalues",
+    color = "Temperature"#,
+    #subtitle = paste("Fit", fit_id)
   ) +
   theme_classic(base_size = 14) +
   theme(
@@ -3795,610 +3614,502 @@ Fig1 <- ggplot() +
     legend.position = "right"
   )
 
-Fig1
- 
- 
-################################################################################### 
-## ---- Stability overlap across all equilibrium types ----
-eq_scan %>%
-  filter(biologically_valid, locally_stable) %>%
-  group_by(Temp) %>%
-  summarise(
-    n_stable = n(),
-    stable_eq = paste(equilibrium_type, collapse = "; "),
-    .groups = "drop"
-  ) %>%
-  filter(n_stable > 1) %>%
-  print(n = Inf)
-  
-## dominant eigenvalues for all equilibria
-## ---- Plot dominant eigenvalue for all equilibria ----
+print(Fig1)
 
-eq_scan_plot <- eq_scan %>%
-  dplyr::mutate(
-    equilibrium_type = factor(
-      equilibrium_type,
-      levels = c(
-        "N1",
-        "N2",
-        "N3",
-        "N1+N2",
-        "N1+N3",
-        "N2+N3",
-        "N1+N2+N3"
-      )
-    ),
-    branch_valid = biologically_valid & strictly_positive_present
-  )
+#############################################################################################
+ggsave("PATH", plot = Fig1, width = 8, height = 10)   
+#############################################################################################
 
-Fig_all_dominant <- ggplot() +
-  geom_line(
-    data = eq_scan_plot %>% dplyr::filter(branch_valid),
-    aes(
-      x = Temp,
-      y = max_Re_eig,
-      color = Temp
-    ),
-    linewidth = 1.1,
-    lineend = "round"
-  ) +
-  geom_line(
-    data = eq_scan_plot %>% dplyr::filter(!branch_valid),
-    aes(
-      x = Temp,
-      y = max_Re_eig
-    ),
-    color = "grey50",
-    linewidth = 0.8,
-    linetype = "dotted",
-    lineend = "round"
-  ) +
-  geom_hline(
-    yintercept = 0,
-    linetype = "dashed",
-    linewidth = 0.6,
-    color = "black"
-  ) +
+
+###--------------------------------------------------------------------------------------------
+### COMPARE MODEL PREDICTIONS TO DATA (Fig 4c, d, e)
+###--------------------------------------------------------------------------------------------
+best_id <- 61
+out <- simulate_ensemble(ensemble_pars[[best_id]])
+
+sp <- paste0("N", 1:3)
+predicted <- as.data.frame(out) %>%
+  mutate(across(all_of(sp), exp)) %>%
+  rename_with(~paste0("P", 1:3), all_of(sp))
+stopifnot(!anyDuplicated(cluster_dynamics[c("time", "cluster")]))
+
+observed <- cluster_dynamics %>%
+  select(time, cluster, cluster_abundance) %>%
+  pivot_wider(names_from=cluster, values_from=cluster_abundance,
+              names_prefix="O", values_fill=0)
+env <- df_joined %>%
+  select(time, Temp, SiO4, Chloro, NH4, CAP1_obs=CAP1) %>% distinct()
+stopifnot(!anyDuplicated(env$time), !anyDuplicated(predicted$time))
+
+dat <- observed %>% inner_join(predicted, by="time") %>%
+  inner_join(env, by="time") %>% arrange(time) %>%
+  filter(if_all(everything(), ~is.finite(.)))
+stopifnot(nrow(dat) > 5)
+X_obs <- as.matrix(dat[, paste0("O", 1:3)])
+X_pred <- as.matrix(dat[, paste0("P", 1:3)])
+stopifnot(all(X_obs >= 0), all(X_pred >= 0),
+          all(rowSums(X_obs) > 0), all(rowSums(X_pred) > 0))
+
+get_composition <- function(X, label) {
+  cat("Running db-RDA:", label, "\n"); flush.console()
+  D <- vegan::vegdist(X, method="bray")
+  fit <- vegan::capscale(D ~ Temp + SiO4 + Chloro + NH4, data=dat)
+  if (is.null(fit$CCA) || fit$CCA$rank < 1) stop("No constrained CAP1 axis.")
+  tibble(time=dat$time, Temp=dat$Temp,
+    CAP1=as.numeric(vegan::scores(fit, display="sites", choices=1, scaling=2)),
+    shannon=vegan::diversity(X, index="shannon"))
+}
+cap_observed_res <- tibble(time=dat$time, Temp=dat$Temp, CAP1=dat$CAP1_obs,
+  shannon=vegan::diversity(X_obs, index="shannon"))
+CAP1_ODE_res <- get_composition(X_pred, "selected-fit predictions")
+
+comparison_df <- cap_observed_res %>%
+  select(time, Temp, CAP1_obs=CAP1, shannon_obs=shannon) %>%
+  inner_join(CAP1_ODE_res %>% select(time, CAP1_model=CAP1, shannon_model=shannon), by="time") %>%
+  filter(if_all(everything(), ~is.finite(.))) %>% arrange(time)
+	stopifnot(nrow(comparison_df) >= 4, !anyDuplicated(comparison_df$time))
+
+comparison_df$dCap1MOD_dt <- with(comparison_df,
+  predict(smooth.spline(time, CAP1_model, spar=0.4), time, deriv=1)$y)
+comparison_df$dCap1OBS_dt <- with(comparison_df,
+  predict(smooth.spline(time, CAP1_obs, spar=0.4), time, deriv=1)$y)
+
+comparison_plot <- function(predicted, observed, label) {
+  d <- data.frame(Predicted=predicted, Observed=observed, Temp=comparison_df$Temp)
+  fit <- lm(Observed ~ Predicted, data=d)
+  r2_fit <- summary(fit)$r.squared
+  SST <- sum((observed-mean(observed))^2)
+  r2_identity <- if (SST > 0) 1-sum((observed-predicted)^2)/SST else NA_real_
+
+ggplot(d, aes(Predicted, Observed)) +
+    geom_point(aes(color=Temp), alpha=.9, size=4) +
+    geom_abline(slope=1, intercept=0, linetype="dotted", color="gray40", linewidth=1) +
+    geom_smooth(method="lm", se=FALSE, linetype="dashed", color="black", linewidth=1.2) +
+    scale_color_gradientn(colors=c("steelblue", "lightgrey", "salmon"),
+      limits=range(comparison_df$Temp), name="Temperature (°C)") +
+    annotate("text", x=-Inf, y=Inf,
+      label=sprintf("R² (fit) = %.3f\nR² (1:1) = %.3f", r2_fit, r2_identity),
+      hjust=-.05, vjust=1.1, size=4) +
+    scale_y_continuous(expand=expansion(mult=c(.05, .08))) +
+    labs(x="Model-predicted", y="Observed", title=label) +
+    theme_classic(base_size=14) +
+    theme(axis.line=element_line(color="black"), axis.ticks=element_line(color="black"),
+      axis.text=element_text(color="black"), plot.title=element_text(face="bold"))
+}
+
+CAP1_compare <- comparison_plot(comparison_df$CAP1_model,
+  comparison_df$CAP1_obs, "CAP1")
+dCAP1dt_compare_smooth <- comparison_plot(comparison_df$dCap1MOD_dt,
+  comparison_df$dCap1OBS_dt, "dCAP1/dt")
+shannon_compare <- comparison_plot(comparison_df$shannon_model,
+  comparison_df$shannon_obs, "Three-cluster Shannon")
+
+plot_com <- (CAP1_compare | dCAP1dt_compare_smooth | shannon_compare) +
+  plot_layout(guides="collect")
+print(plot_com)
+
+##-------------------------
+
+left <- (dyn2 / plot_com) + plot_layout(heights = c(2, 1))
+right <- (p_stability / plot_spacer()) + plot_layout(heights = c(1, 1))
+
+fig <- ((left | right) + plot_layout(widths = c(3, 2))) &
+  theme(plot.title = element_blank(), plot.subtitle = element_blank(),
+        strip.text = element_blank(), strip.background = element_blank(),
+        legend.position = "none")
+
+print(fig)
+ggsave("PATH", plot = fig, width = 12, height = 6)
+
+##-------------------------
+
+base_theme <- theme_classic(base_size=14) + theme(
+  axis.line=element_line(color="black"), axis.ticks=element_line(color="black"),
+  axis.text=element_text(color="black"), plot.title=element_text(face="bold"))
+shannon_limits <- range(c(cap_observed_res$shannon, CAP1_ODE_res$shannon))
+
+temp_limits <- range(c(cap_observed_res$Temp, CAP1_ODE_res$Temp), na.rm=TRUE)
+cap1_limits <- range(c(cap_observed_res$CAP1, CAP1_ODE_res$CAP1), na.rm=TRUE)
+
+## Fig S5
+plot_loop <- function(d) {
+  ggplot(d, aes(Temp, CAP1)) +
+    geom_segment(aes(xend=lead(Temp), yend=lead(CAP1)),
+      arrow=grid::arrow(type="closed", length=grid::unit(.4, "cm")),
+      color="gray", alpha=.9, linewidth=1, na.rm=TRUE) +
+    geom_point(aes(color=shannon), alpha=.9, size=6) +
+    geom_smooth(method="lm", color="black", linetype="dashed", se=FALSE) +
+    scale_color_gradient(low="green", high="red", limits=shannon_limits) +
+    coord_cartesian(xlim=temp_limits, ylim=cap1_limits) +
+    base_theme + labs(title=NULL, x="Temperature (°C)",
+      y="Community composition (CAP1)", color="Shannon Diversity")
+}
+plot_diversity <- function(d) {
+  ggplot(d, aes(CAP1, shannon)) +
+    geom_point(aes(color=Temp), size=2) +
+    geom_smooth(method="gam", formula=y ~ s(x), color="black", fill="grey70", se=TRUE) +
+    scale_color_gradientn(colors=c("steelblue", "lightgrey", "salmon"),
+      limits=range(dat$Temp), name="Temperature (°C)") +
+    base_theme + labs(x="Community composition (CAP1)", y="Shannon Diversity")
+}
+
+assembly_diss2 <- plot_loop(cap_observed_res)
+assembly_diss_ODE <- plot_loop(CAP1_ODE_res)
+shannon_v_CAP12_2 <- plot_diversity(cap_observed_res)
+shannon_v_CAP12_smooth_ODE <- plot_diversity(CAP1_ODE_res)
+
+plot_dynamics <- ((assembly_diss2 | assembly_diss_ODE) /
+  (shannon_v_CAP12_2 | shannon_v_CAP12_smooth_ODE)) + plot_layout(guides="collect")
+print(plot_dynamics)
+
+
+
+## Effects of species on species for best SSR model (FIG S6)
+fit_id <- 61
+p <- ensemble_pars[[fit_id]]
+sp <- paste0("N", 1:3)
+nodes <- data.frame(id = c(sp, "Temp"), x = c(2, 1.2, -0.2, -1.5), y = c(0, 1.8, 1.1, -0.5))
+
+edge <- function(from, to, effect, r0 = 0.25, r1 = 0.28) {
+  a <- match(from, nodes$id); b <- match(to, nodes$id)
+  dx <- nodes$x[b] - nodes$x[a]; dy <- nodes$y[b] - nodes$y[a]; d <- sqrt(dx^2 + dy^2)
+  data.frame(x = nodes$x[a] + r0*dx/d, y = nodes$y[a] + r0*dy/d,
+             xend = nodes$x[b] - r1*dx/d, yend = nodes$y[b] - r1*dy/d,
+             label_x = (nodes$x[a] + nodes$x[b])/2, label_y = (nodes$y[a] + nodes$y[b])/2,
+             label = sprintf("%+.2f", effect), from = from, to = to)
+}
+
+ij <- subset(expand.grid(to = sp, from = sp), to != from)
+E <- edge(ij$from, ij$to, mapply(function(i, j) p[paste0("b", i, j)],
+                                  sub("N", "", ij$to), sub("N", "", ij$from)))
+key <- paste(E$to, E$from)
+E$label_x <- E$label_x + unname(c("N1 N2"=-.20, "N2 N1"=.20, "N1 N3"=-.12, "N3 N1"=.12, "N2 N3"=.12, "N3 N2"=-.12)[key])
+E$label_y <- E$label_y + unname(c("N1 N2"=-.10, "N2 N1"=.10, "N1 N3"=-.20, "N3 N1"=.20, "N2 N3"=-.20, "N3 N2"=.20)[key])
+T <- edge("Temp", sp, p[paste0("beta", 1:3)], r0 = .12)
+self <- merge(data.frame(id=sp, effect=p[paste0("b",1:3,1:3)]), nodes, by="id")
+self$xend <- self$x+.2; self$yend <- self$y+.08; self$x <- self$x-.2; self$y <- self$y+.08
+self$label_x <- self$x+.2; self$label_y <- self$y+.45; self$label <- sprintf("%+.2f", self$effect)
+
+i <- which(self$id == "N1")
+cx <- nodes$x[nodes$id == "N1"]; cy <- nodes$y[nodes$id == "N1"]
+self[i, c("x", "y", "xend", "yend", "label_x", "label_y")] <-
+  list(cx + .08, cy + .20, cx + .08, cy - .20, cx + .53, cy)
+
+effects_plot <- ggplot() +
+  geom_curve(data=E, aes(x,y,xend=xend,yend=yend), curvature=.18, arrow=arrow(length=unit(.18,"cm"),type="closed"), color="grey35") +
+  geom_curve(data=T, aes(x,y,xend=xend,yend=yend), curvature=.12, arrow=arrow(length=unit(.18,"cm"),type="closed"), color="#D55E00") +
+  geom_curve(data=self, aes(x,y,xend=xend,yend=yend), curvature=-1.2, arrow=arrow(length=unit(.18,"cm"),type="closed"), color="grey35") +
+  geom_label(data=E, aes(label_x,label_y,label=label), size=5, label.size=0, fill="white", label.padding=unit(.05,"lines")) +
+  geom_label(data=T, aes(label_x,label_y,label=label), size=5, color="#D55E00", label.size=0, fill="white", label.padding=unit(.05,"lines")) +
+  geom_label(data=self, aes(label_x,label_y,label=label), size=5, label.size=0, fill="white", label.padding=unit(.05,"lines")) +
+  geom_point(data=nodes[nodes$id %in% sp,], aes(x,y,fill=id), shape=21, size=17, color="white") +
+  geom_text(data=nodes[nodes$id %in% sp,], aes(x,y,label=c(N1="Summer",N2="Core",N3="Winter")[id]), fontface="bold", size=5) +
+  geom_point(data=nodes[nodes$id=="Temp",], aes(x,y), shape=23, size=6, fill="#D55E00", color="#D55E00") +
+  annotate("text", x=-1.5, y=-.88, label="Temperature", fontface="bold", size=5) +
+  scale_fill_manual(values=c(N1="#F8766D",N2="#00BA38",N3="#619CFF")) +
+  coord_equal(xlim=c(-2.2,2.8), ylim=c(-1.3,2.6), clip="off") +
+  theme_void() + theme(legend.position="none")
+
+print(effects_plot)
+
+
+#############################################################
+## Test of persistence under different scenarios (Fig S8) 
+fit_id <- 61
+p <- ensemble_pars[[fit_id]]
+sp <- paste0("N", 1:3)
+times <- times_ens
+t_end <- tail(times, 1)
+dt <- median(diff(times))
+cycle_times <- times[times < times[1] + 3*52]
+cycle_temp <- vapply(cycle_times, TempInterp, numeric(1))
+cycle_length <- diff(range(cycle_times)) + dt
+
+Temp_cycle <- approxfun(
+  c(cycle_times, cycle_times[1] + cycle_length),
+  c(cycle_temp, cycle_temp[1]),
+  rule = 2
+)
+Temp_future <- function(time) {
+  phase <- (time - cycle_times[1]) %% cycle_length
+  Temp_cycle(cycle_times[1] + phase)
+}
+
+extrayears <- 10
+future_times <- seq(t_end, t_end + extrayears*52, by = 0.25)
+scenarios <- c("Fluctuating temperature", "Constant 1°C", "Constant 30°C")
+forcing <- list(
+  Temp_future,
+  function(time) Temp_C_to_model(5),
+  function(time) Temp_C_to_model(25)
+)
+
+out_obs <- simulate_ensemble(p)
+if (is.null(out_obs)) stop("Observed-period integration failed.")
+last_state <- setNames(as.numeric(out_obs[nrow(out_obs), sp]), sp)
+
+extended <- purrr::map_dfr(seq_along(scenarios), function(k) {
+  LV_scenario <- function(time, state, parameters) {
+    temp <- forcing[[k]](time)
+    r <- parameters[paste0("c", 1:3)] +
+      parameters[paste0("beta", 1:3)]*(temp - Tref_ens)
+    B <- matrix(parameters[paste0("b", rep(1:3, each=3), rep(1:3, 3))],
+                3, 3, byrow=TRUE)
+    list(as.numeric(r + B %*% exp(state - ref_ens)))
+  }
+
+  out_future <- deSolve::ode(last_state, future_times, LV_scenario, p,
+                            rtol = 1e-8, atol = 1e-8)
+  if (attr(out_future, "istate")[1] < 0 || nrow(out_future) != length(future_times) ||
+      any(!is.finite(out_future))) stop(paste("Integration failed:", scenarios[k]))
+
+  rbind(as.data.frame(out_obs), as.data.frame(out_future)[-1, ]) %>%
+    tidyr::pivot_longer(all_of(sp), names_to = "Species", values_to = "Predicted") %>%
+    dplyr::mutate(Scenario = scenarios[k])
+}) %>%
+  dplyr::mutate(Scenario = factor(Scenario, levels = scenarios),
+                Species = factor(Species, levels = sp))
+
+observed <- bayes_df %>%
+  dplyr::select(time, all_of(sp)) %>%
+  tidyr::pivot_longer(-time, names_to = "Species", values_to = "Observed")
+
+observed <- purrr::map_dfr(scenarios, function(s)
+  dplyr::mutate(observed, Scenario = s)) %>%
+  dplyr::mutate(Scenario = factor(Scenario, levels = scenarios),
+                Species = factor(Species, levels = sp))
+
+dyn_extended <- ggplot() +
+  geom_line(data = observed, aes(time, exp(Observed), color = Species),
+            linewidth = 1.5, alpha = 0.25) +
+  geom_line(data = extended, aes(time, exp(Predicted), color = Species), linewidth = 1.1) +
+  geom_vline(xintercept = t_end, linetype = "dashed") +
   facet_wrap(
-    ~equilibrium_type,
-    scales = "free_y",
-    ncol = 2
+    vars(Scenario, Species), scales = "free_y", ncol = 3,
+    labeller = labeller(Species = c(N1 = "Summer", N2 = "Core", N3 = "Winter"))
   ) +
-  scale_color_gradient(
-    low = "steelblue",
-    high = "firebrick"
+  scale_color_manual(values = setNames(unname(plot_colors), sp), guide = "none") +
+  labs(x = "Time (weeks)", y = "Density (count/mL)",
+       subtitle = paste(extrayears, "additional years; scenarios begin at the dashed line")) +
+  theme_classic(base_size = 14) +
+  theme(strip.background = element_blank(),
+        strip.text = element_text(size = 14, face = "bold"),
+        axis.text = element_text(color = "black"))
+
+print(dyn_extended)  
+
+##################################################################################################################
+
+## Checking that temperature forcing is regular and repeated.
+temp_obs <- tibble::tibble(
+  time = times,
+  Temp = vapply(times, TempInterp, numeric(1)),
+  Source = "Observed period"
+)
+
+temp_future_plot <- tibble::tibble(
+  time = future_times,
+  Temp = vapply(future_times, Temp_future, numeric(1)),
+  Source = "Repeated forcing"
+)
+
+cycle_boundaries <- seq(
+  cycle_times[1] + cycle_length,
+  t_end + extrayears*52,
+  by = cycle_length
+)
+
+ggplot() +
+  geom_line(
+    data = temp_obs,
+    aes(time, Temp),
+    color = "black", linewidth = 0.7
+  ) +
+  geom_point(
+    data = temp_obs,
+    aes(time, Temp),
+    color = "black", size = 1.2
+  ) +
+  geom_line(
+    data = temp_future_plot,
+    aes(time, Temp),
+    color = "firebrick", linewidth = 0.8
+  ) +
+  geom_vline(xintercept = t_end, linetype = "dashed", linewidth = 0.7) +
+  geom_vline(
+    xintercept = cycle_boundaries,
+    linetype = "dotted", linewidth = 0.5, color = "grey50"
   ) +
   labs(
-    x = "Temperature",
-    y = expression("Dominant eigenvalue, max Re("*lambda*")"),
-    color = "Temperature"
+    x = "Time (weeks)",
+    y = "Temperature",
+    title = "Observed and projected temperature forcing"
   ) +
   theme_classic(base_size = 14) +
   theme(
-    strip.background = element_blank(),
-    strip.text = element_text(size = 13, face = "bold"),
-    axis.title = element_text(size = 14),
-    axis.text = element_text(size = 11),
-    legend.position = "right"
+    axis.line = element_line(color = "black"),
+    axis.text = element_text(color = "black")
   )
 
-Fig_all_dominant  
-ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_S9.pdf", plot = Fig_all_dominant , width = 8, height = 8)  
 
-## Only N1+N2+N3 and N1+N2
+##-----------------------------------------------------------------------------------
+## FIG 4F -- Bifurcation plot for best model by SSR and analysis of bistability
 
-## ---- Overlay dominant eigenvalue for N1+N2+N3 and N1+N2 ----
+fit_id <- 61
 
-## ---- Prepare selected equilibria ----
+temps_plot <- seq(min(temps), max(temps), by = 0.01)
+eq_list <- vector("list", length(temps_plot))
+pb <- txtProgressBar(min = 0, max = length(temps_plot), style = 3)
 
-eq_plot <- eq_scan %>%
-  mutate(
-    equilibrium_type=factor(equilibrium_type,
-      levels=c("N1","N2","N3","N1+N2","N1+N3","N2+N3","N1+N2+N3")),
-    stability=if_else(locally_stable,"Stable","Unstable"),
-    feasible=biologically_valid & strictly_positive_present
-  )
+for (j in seq_along(temps_plot)) {
+  eq_list[[j]] <- equilibria_at_T(ensemble_pars[[fit_id]], temps_plot[j])
+  setTxtProgressBar(pb, j)
+}
+close(pb)
 
-eq_selected <- eq_plot %>%
-  filter(equilibrium_type %in% c("N1+N2+N3","N1+N2"))
-
-eq_density_long <- eq_plot %>%
-  pivot_longer(c(N1_eq,N2_eq,N3_eq),
-    names_to="species",
-    values_to="density") %>%
-  mutate(
-    species=recode(species,
-      N1_eq="N1",
-      N2_eq="N2",
-      N3_eq="N3")
-  )
-
-eq_density_selected <- eq_density_long %>%
-  filter(equilibrium_type %in% c("N1+N2+N3","N1+N2"))
-
-Fig1_dominant_overlay <- ggplot(eq_selected) +
-  geom_line(aes(Temp,max_Re_eig,
-    color=equilibrium_type,
-    linetype=stability),
-    linewidth=1.2) +
-  geom_hline(yintercept=0,
-    linetype="dashed",
-    linewidth=0.6) +
-  scale_color_manual(values=c(
-    "N1+N2+N3"="steelblue",
-    "N1+N2"="firebrick")) +
-  scale_linetype_manual(values=c(
-    Stable="solid",
-    Unstable="dashed")) +
-  labs(
-    x="Temperature",
-    y=expression("Dominant eigenvalue, max Re("*lambda*")"),
-    color="Equilibrium",
-    linetype="Stability"
-  ) +
-  theme_classic(base_size=14)
-
-Fig2_equilibrium_densities_overlay <- ggplot(eq_density_selected) +
-  geom_line(aes(Temp,density,
-    color=species,
-    linetype=equilibrium_type),
-    linewidth=1.1) +
-  geom_hline(yintercept=0,
-    linetype="dashed",
-    linewidth=0.5) +
-  scale_color_manual(values=c(
-    N1="#F8766D",
-    N2="#00BA38",
-    N3="#619CFF")) +
-  scale_linetype_manual(values=c(
-    "N1+N2+N3"="solid",
-    "N1+N2"="dashed")) +
-  labs(
-    x="Temperature",
-    y="Equilibrium density",
-    color="Species",
-    linetype="Equilibrium"
-  ) +
-  theme_classic(base_size=14)
-
-last_plot <- (Fig1_dominant_overlay/
-Fig2_equilibrium_densities_overlay)
-
-
-#####################################################################################
-#### FINAL FIGURE 4  
-cluster_colors <- c(
-  "1" = "#F8766D", # salmon
-  "2" = "#00BA38", # green 	
-  "3" = "#619CFF" # blue
+p <- ensemble_pars[[fit_id]]
+extinction <- tibble::tibble(
+  Temp = temps_plot, Equilibrium = "Extinction",
+  Valid = TRUE, N1 = 0, N2 = 0, N3 = 0
 )
+extinction$max_Re_eig <- vapply(temps_plot, function(Tc) {
+  max(unname(p[paste0("c", 1:3)] +
+    p[paste0("beta", 1:3)]*(Temp_C_to_model(Tc) - Tref_ens)))
+}, numeric(1))
+extinction$Stable <- extinction$max_Re_eig < -eig_tol
 
-
-head(combined_df)
-
-# Prepare data with lead values for segments
-plot_data_eq <- combined_df %>%
-  arrange(cluster, time) %>%
-  group_by(cluster) %>%
-  mutate(
-    xend = lead(Temp),
-    yend = lead(log(Predicted))
+eq_plot <- dplyr::bind_rows(eq_list) %>%
+  dplyr::filter(Equilibrium != "Extinction") %>%
+  dplyr::bind_rows(extinction) %>%
+  dplyr::group_by(Equilibrium) %>%
+  dplyr::arrange(Temp, .by_group = TRUE) %>%
+  dplyr::mutate(
+    stable_valid = dplyr::coalesce(Valid & Stable, FALSE),
+    segment = cumsum(stable_valid != dplyr::lag(stable_valid, default = FALSE))
   ) %>%
-  filter(!is.na(xend), !is.na(yend))  # Drop last rows per cluster
+  dplyr::ungroup()
 
-## Ensure only coexistence equilibrium
-eq_long <- eq_scan %>%
-  distinct(Temp, N1_eq, N2_eq, N3_eq) %>%
-  filter(N1_eq > 0, N2_eq > 0, N3_eq > 0) %>%
-  pivot_longer(
-    cols = c(N1_eq, N2_eq, N3_eq),
-    names_to = "cluster",
-    values_to = "N_eq"
+print(eq_plot %>%
+  dplyr::filter(Equilibrium == "N3", stable_valid) %>%
+  dplyr::group_by(segment) %>%
+  dplyr::summarise(
+    Tmin = min(Temp), Tmax = max(Temp),
+    N3_min = min(N3), N3_max = max(N3), .groups = "drop"
+  ))
+
+eq_abund <- eq_plot %>%
+  tidyr::pivot_longer(
+    cols = dplyr::all_of(paste0("N", 1:3)),
+    names_to = "Species", values_to = "Abundance"
   ) %>%
-  mutate(
-    cluster = recode(cluster,
-      N1_eq = "1",
-      N2_eq = "2",
-      N3_eq = "3"
+  dplyr::mutate(
+    Species = factor(Species, levels = paste0("N", 1:3)),
+    feasible_density = dplyr::if_else(
+      dplyr::coalesce(Valid, FALSE), Abundance, NA_real_),
+    stable_density = dplyr::if_else(
+      stable_valid, Abundance, NA_real_)
+  )
+
+bistable_ranges <- eq_abund %>%
+  dplyr::distinct(Temp, Equilibrium, stable_valid) %>%
+  dplyr::group_by(Temp) %>%
+  dplyr::summarise(Bistable = sum(stable_valid, na.rm = TRUE) >= 2,
+                   .groups = "drop") %>%
+  dplyr::arrange(Temp) %>%
+  dplyr::mutate(
+    left = (Temp + dplyr::lag(Temp, default = first(Temp)))/2,
+    right = (Temp + dplyr::lead(Temp, default = last(Temp)))/2,
+    segment = cumsum(Bistable != dplyr::lag(Bistable, default = FALSE))
+  ) %>%
+  dplyr::filter(Bistable) %>%
+  dplyr::group_by(segment) %>%
+  dplyr::summarise(xmin = min(left), xmax = max(right), .groups = "drop")
+
+N1_stable_min <- eq_abund %>%
+  dplyr::filter(Equilibrium == "N1", stable_valid) %>%
+  dplyr::pull(Temp)
+N1_stable_min <- if (length(N1_stable_min)) min(N1_stable_min) else Inf
+
+cutoffs <- bifurcation_table %>%
+  dplyr::filter(Model_ID == fit_id, Position == "At") %>%
+  dplyr::filter(
+    (Equilibrium == "N3" & abs(N3) < 1) |
+    (Equilibrium == "N1+N2+N3" & abs(Im1) > 1e-6)
+  ) %>%
+  dplyr::mutate(
+    Transition = ifelse(Equilibrium == "N3",
+                        "N3 extinction", "Coexistence destabilization")
+  ) %>%
+  dplyr::distinct(Transition, Critical_T)
+
+plot_data <- eq_abund %>%
+  dplyr::mutate(
+    solid_y = ifelse(
+      stable_valid &
+        (Abundance > 0 | Equilibrium == "Extinction" |
+         (Equilibrium == "N2+N3" & Species == "N1") |
+         (Equilibrium == "N1" & Species %in% c("N2", "N3"))) &
+        (Equilibrium != "N1+N2+N3" | Temp < N1_stable_min),
+      Abundance, NA_real_
+    ),
+    dashed_y = ifelse(
+      Valid & !Stable &
+        (Equilibrium != "N1+N2+N3" | Temp < N1_stable_min),
+      Abundance, NA_real_
     )
   )
 
-ODE_fit2 <- ggplot(combined_df, aes(x = time, color = factor(cluster))) +
-  geom_ribbon(
-    aes(ymin = exp(Predicted_lower), ymax = exp(Predicted_upper), fill = Species),
-    alpha = 0.2,
-    color = NA
-  ) +
-  geom_line(aes(y = exp(Predicted_mean)), linewidth = 1) +
-  # CAN ALLOW SMOOTHED TIMESERIES TO SHOW UP HERE
-  #geom_point(aes(y = exp(Observed)), shape = 1, size = 1.5, alpha = 0.7) +
-  geom_line(aes(y = cluster_abundance, color = factor(cluster)), alpha = 0.3, linewidth = 0.6) +
-  scale_color_manual(values = cluster_colors, name = "Cluster")  +
-  labs(
-    y = "Abundance",
-    x = "Time",
-    color = "Cluster",
-    fill = "Cluster"
-  ) +
-  theme_classic(base_size = 12) +
-  theme(
-    legend.position = "right",
-    panel.grid.major = element_blank(),
-    panel.grid.minor = element_blank(),
-    axis.line = element_line(color = "black"),
-    axis.ticks = element_line(color = "black")
-  )
+make_equilibrium_plot <- function(show_all_unstable = FALSE) {
+  dashed_data <- if (show_all_unstable) plot_data else
+    dplyr::filter(plot_data, Equilibrium == "N1+N2+N3")
 
-
-Fig_4  <- (ODE_fit  / plot_com) + last_plot +
-  plot_layout(heights = c(2,2)) & 
-  theme(legend.position = "none")
-
-last_plot <- last_plot +
-  plot_layout(heights = c(1, 1))
-
-design <- "
-AAAC
-BBBC
-"
-Fig_4 <- ODE_fit + plot_com + last_plot +
-  plot_layout(
-    design = design,
-    heights = c(2, 1)
-  ) &
-  theme(
-    legend.position = "none"
-  )
-
-Fig_4
-
-#ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_4/Fig_4.pdf", plot = Fig_4, width = 10, height = 5.5)
-  
-  
-
-################################################################################
-#### TEST of rate dependence
-################################################################################
-
-library(deSolve)
-library(dplyr)
-library(ggplot2)
-library(vegan)
-
-make_LV_full <- function(TempFun) {
-  function(time, state, parameters) {
-    with(as.list(c(state, parameters)), {
-      temp <- TempFun(time)
-      r1 <- 1.823 + 0.267 * temp
-      r2 <- 0.829 - 0.0478 * temp
-      r3 <- 0.669 - 0.005 * temp
-      g1 <- r1 - alpha11 * N1 - alpha13 * N3
-      g2 <- r2 - alpha22 * N2 - alpha23 * N3
-      g3 <- r3 - alpha32 * N2 - alpha33 * N3
-      dN1 <- N1 * g1
-      dN2 <- N2 * g2
-      dN3 <- N3 * g3
-      list(c(dN1, dN2, dN3))
-    })
-  }
+  ggplot(plot_data,
+    aes(Temp, color = Species, group = interaction(Equilibrium, Species))) +
+    # geom_rect(
+      # data = bistable_ranges,
+      # aes(xmin = xmin, xmax = xmax, ymin = -Inf, ymax = Inf),
+      # inherit.aes = FALSE, fill = "grey70", alpha = 0.3
+    # ) +
+    # geom_vline(
+      # data = cutoffs,
+      # aes(xintercept = Critical_T, linetype = Transition),
+      # color = "grey35", linewidth = 0.45
+    # ) +
+    geom_line(
+      data = dashed_data, aes(y = dashed_y),
+      linewidth = 0.8, linetype = "dashed", alpha = 0.65, na.rm = TRUE
+     ) +
+    geom_line(aes(y = solid_y), linewidth = 1.1, na.rm = TRUE) +
+    scale_color_manual(
+      values = c(N1 = "#F8766D", N2 = "#00BA38", N3 = "#619CFF"),
+      labels = c(N1 = "Summer", N2 = "Core", N3 = "Winter")
+    ) +
+    scale_linetype_manual(
+      values = c("N3 extinction" = "dotted",
+                 "Coexistence destabilization" = "dotdash"),
+      name = NULL
+    ) +
+    labs(x = "Temperature (°C)", y = "Equilibrium density", color = NULL) +
+    theme_classic(base_size = 14) +
+    theme(
+      axis.title = element_text(size = 14),
+      axis.text = element_text(size = 12, color = "black"),
+      legend.position = "right"
+    )
 }
 
-pars <- as.list(posterior_pars)
+Fig_equilibria <- make_equilibrium_plot() +
+  scale_x_continuous(breaks = seq(5, 30, by = 5)) +
+  coord_cartesian(xlim = c(5, 30),ylim = c(0, 1.25e6))
 
-# Set initial conditions
-y0 <- c(N1 = 8, N2 = 10, N3 = 7.8)
+Fig_equilibria_2 <- make_equilibrium_plot(show_all_unstable = TRUE) +
+  scale_x_continuous(breaks = seq(17, 18.5, by = 0.25)) +
+  coord_cartesian(xlim = c(17, 18.5), ylim = c(0, 5e5))
 
-temp_data <- as.data.frame(temp_data)
-temp_data <- temp_data[order(temp_data$time), ]
-stopifnot(all(c("time","Temp") %in% names(temp_data)))
+print(Fig_equilibria)
+print(Fig_equilibria_2)
+print(as.data.frame(cutoffs), digits = 8, row.names = FALSE)
 
-times <- temp_data$time
-tmin <- min(times)
-tmax <- max(times)
-per <- tmax - tmin
 
-# Smooth temperature (loess) on observed series, then periodic extension
-make_TempFun_smooth_periodic <- function(temp_df, span = 0.35) {
-  temp_df <- temp_df[order(temp_df$time), ]
-  fit <- loess(Temp ~ time, data = temp_df, span = span, degree = 2, family = "gaussian")
-  T_s <- as.numeric(predict(fit, newdata = data.frame(time = temp_df$time)))
-  base_s <- approxfun(temp_df$time, T_s, rule = 2)
-  tmin <- min(temp_df$time)
-  tmax <- max(temp_df$time)
-  per <- tmax - tmin
-  function(t) {
-    tt <- ((t - tmin) %% per) + tmin
-    base_s(tt)
-  }
-}
-
-# Change frequency by time scaling
-# kappa > 1 slows forcing; kappa < 1 speeds forcing
-make_TempFun_timescale <- function(TempFun, t0, kappa = 1) {
-  force(TempFun); force(t0); force(kappa)
-  function(t) TempFun(t0 + (t - t0) / kappa)
-}
-
-simulate_LV <- function(times, y0, pars, TempFun) {
-  f <- make_LV_full(TempFun)
-  out <- ode(y = y0, times = times, func = f, parms = pars, method = "lsoda")
-  out <- as.data.frame(out)
-  out$Temp <- vapply(out$time, TempFun, numeric(1))
-  out
-}
-
-# Use relative abundances for Bray-Curtis compositional ordination
-to_rel <- function(df) {
-  X <- as.matrix(df[, c("N1","N2","N3")])
-  rs <- rowSums(X)
-  X <- X / pmax(rs, 1e-12)
-  colnames(X) <- c("N1","N2","N3")
-  X
-}
-
-# Build the smooth base forcing
-TempFun_smoothP <- make_TempFun_smooth_periodic(temp_data, span = 0.35)
-
-# Choose kappa values to test frequency effects (all use the same smooth waveform)
-kappas <- c(0.1, 0.5, 1, 3)
-scenarios <- paste0("kappa_", kappas)
-
-# Simulate each scenario
-sim_list <- lapply(seq_along(kappas), function(i) {
-  k <- kappas[i]
-  TF <- make_TempFun_timescale(TempFun_smoothP, t0 = tmin, kappa = k)
-  sim <- simulate_LV(times, y0, pars, TF)
-  sim$scenario <- scenarios[i]
-  sim$kappa <- k
-  sim
-})
-
-all_sim <- bind_rows(sim_list)
-
-# Fit db-RDA (capscale) ON ONE REFERENCE (kappa = 1) so CAP1 is comparable across scenarios
-ref_sim <- all_sim %>% filter(scenario == "kappa_1") %>% arrange(time)
-comm_ref <- to_rel(ref_sim)
-env_ref <- data.frame(Temp = ref_sim$Temp)
-
-# Distance-based RDA: Bray + constraint by Temp
-# (This gives a single constrained axis CAP1 if Temp explains compositional variation.)
-cap_fit <- capscale(comm_ref ~ Temp, data = env_ref, distance = "bray")
-
-# Project every scenario onto the SAME CAP1 axis using the fitted capscale object
-# For constrained ordination, "lc" are linear combination (constrained) scores.
-get_CAP1_lc <- function(cap_fit, comm_new, env_new) {
-  pr <- predict(cap_fit, newdata = comm_new, newenv = env_new, type = "lc")
-  as.numeric(pr[, 1])
-}
-
-# community matrix for all rows (relative abundances)
-comm_all <- to_rel(all_sim)
-
-# environmental data.frame aligned with comm_all rows
-env_all <- data.frame(Temp = all_sim$Temp)
-
-# One dbRDA axis constrained by Temp across ALL scenarios
-cap_fit_all <- capscale(comm_all ~ Temp, data = env_all, distance = "bray")
-
-# Extract site scores (CAP axes) for every row
-cap_scores <- scores(cap_fit_all, display = "sites", choices = 1, scaling = 1)
-
-# Add CAP1 back into all_sim
-all_sim$CAP1 <- as.numeric(cap_scores[, 1])
-
-# Plot 1: CAP1 vs Temperature (time-ordered path). No warming/cooling split.
-p_cap1_T <- ggplot(all_sim, aes(x = Temp, y = CAP1, group = interaction(scenario))) +
-  geom_path(linewidth = 0.9, alpha = 0.95) +
-  facet_wrap(~scenario, scales = "free_y") +
-  theme_classic() +
-  labs(
-    x = "Temperature",
-    y = "CAP1 ",
-    title = "CAP1 vs Temperature fluctuations with different frequencies"
-  )
-
-print(p_cap1_T)
-#ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_SXXXX.pdf", plot = p_cap1_T, width = 6, height = 4.5)
-
-# Plot 2: CAP1 vs time (to show phase lag changes with forcing frequency)
-p_cap1_time <- ggplot(all_sim, aes(x = time, y = CAP1, group = interaction(scenario))) +
-  geom_line(linewidth = 0.9, alpha = 0.95) +
-  facet_wrap(~scenario, scales = "free_y") +
-  theme_classic() +
-  labs(
-    x = "time",
-    y = "CAP1 (db-RDA; constrained scores)",
-    title = "CAP1 through time under smooth forcing with different frequencies (kappa)"
-  )
-
-print(p_cap1_time)
-
-# Plot 3: Temperature forcings actually used (all smooth, frequency-scaled)
-T_plot <- all_sim %>%
-  select(time, Temp, scenario, kappa) %>%
-  distinct()
-
-p_T <- ggplot(T_plot, aes(x = time, y = Temp)) +
-  geom_line(linewidth = 0.9) +
-  facet_wrap(~scenario, ncol = 1) +
-  theme_classic() +
-  labs(x = "time", y = "Temp", title = "Smooth temperature forcings used (frequency-scaled)")
-
-print(p_T)
-
-###########################################################################################
-
-make_LV_full_log <- function(TempFun) {
-  function(time, state, parameters) {
-    with(as.list(c(state, parameters)), {
-
-      temp <- TempFun(time)
-
-      N1 <- exp(logN1)
-      N2 <- exp(logN2)
-      N3 <- exp(logN3)
-
-      r1 <- 1.823 + 0.267 * temp
-      r2 <- 0.829 - 0.0478 * temp
-      r3 <- 0.669 - 0.005 * temp
-
-      list(c(
-        r1 + alpha11*N1 + alpha13*N3,
-        r2 + alpha22*N2 + alpha23*N3,
-        r3 + alpha32*N2 + alpha33*N3
-      ))
-    })
-  }
-}
-
-pars <- as.list(posterior_pars)
-
-y0 <- c(N1 = 7.8, N2 = 8, N3 = 10)
-
-temp_data <- as.data.frame(temp_data)
-temp_data <- temp_data[order(temp_data$time), ]
-
-times <- temp_data$time
-tmin  <- min(times)
-tmax  <- max(times)
-per   <- tmax - tmin
-
-make_TempFun_empirical_periodic <- function(temp_df, span = 0.35) {
-  temp_df <- temp_df[order(temp_df$time), ]
-
-  tmin <- min(temp_df$time)
-  tmax <- max(temp_df$time)
-  per  <- tmax - tmin
-
-  fit <- loess(
-    Temp ~ time,
-    data = temp_df,
-    span = span,
-    degree = 2,
-    family = "gaussian"
-  )
-
-  T_s <- as.numeric(predict(fit, newdata = data.frame(time = temp_df$time)))
-  base_fun <- approxfun(temp_df$time, T_s, rule = 2)
-
-  function(t) {
-    tt <- ((t - tmin) %% per) + tmin
-    base_fun(tt)
-  }
-}
-
-TempFun_base <- make_TempFun_empirical_periodic(temp_data, span = 0.35)
-
-make_TempFun_timescale <- function(TempFun, t0, kappa = 1) {
-  function(t) TempFun(t0 + (t - t0)/kappa)
-}
-
-simulate_LV <- function(times, y0, pars, TempFun) {
-
-  out <- ode(
-    y = setNames(log(y0), paste0("log", names(y0))),
-    times = times,
-    func = make_LV_full_log(TempFun),
-    parms = pars,
-    method = "lsoda",
-    maxsteps = 50000
-  )
-
-  out <- as.data.frame(out)
-
-  out$N1 <- exp(out$logN1)
-  out$N2 <- exp(out$logN2)
-  out$N3 <- exp(out$logN3)
-  out$Temp <- vapply(out$time, TempFun, numeric(1))
-
-  out
-}
-
-to_rel <- function(df) {
-  X <- as.matrix(df[, c("N1", "N2", "N3")])
-  X / pmax(rowSums(X), 1e-12)
-}
-
-kappas <- c(0.1, 0.5, 1, 3)
-scenarios <- paste0("kappa_", kappas)
-
-sim_list <- lapply(seq_along(kappas), function(i) {
-
-  k <- kappas[i]
-  TF <- make_TempFun_timescale(TempFun_base, t0 = tmin, kappa = k)
-
-  sim <- simulate_LV(times, y0, pars, TF)
-
-  sim$scenario <- scenarios[i]
-  sim$kappa <- k
-
-  sim
-})
-
-all_sim <- bind_rows(sim_list)
-
-forcing_df <- bind_rows(lapply(seq_along(kappas), function(i) {
-
-  k <- kappas[i]
-  TF <- make_TempFun_timescale(TempFun_base, t0 = tmin, kappa = k)
-
-  data.frame(
-    time = times,
-    Temp = vapply(times, TF, numeric(1)),
-    scenario = paste0("kappa_", k)
-  )
-}))
-
-kkplot <- ggplot(forcing_df, aes(time, Temp)) +
-  geom_line(linewidth = 1) +
-  facet_wrap(~scenario, scales = "free_x") +
-  theme_classic()
-
-kkplot
-
-all_sim2 <- all_sim %>%
-  group_by(scenario) %>%
-  slice(-(1:5)) %>%
-  ungroup()
-
-comm_all <- to_rel(all_sim2)
-env_all  <- data.frame(Temp = all_sim2$Temp)
-
-cap_fit_all <- capscale(
-  comm_all ~ Temp,
-  data = env_all,
-  distance = "bray"
-)
-
-all_sim2$CAP1 <- scores(
-  cap_fit_all,
-  display = "sites",
-  choices = 1,
-  scaling = 1
-)[,1]
-
-if (cor(all_sim2$CAP1, all_sim2$Temp) < 0)
-  all_sim2$CAP1 <- -all_sim2$CAP1
-
-p_cap1_T <- ggplot(
-  all_sim2,
-  aes(Temp, CAP1, group = scenario)
-) +
-  geom_path(linewidth = 0.9) +
-  facet_wrap(~scenario, scales = "free_y") +
-  theme_classic() +
-  labs(
-    x = "Temperature",
-    y = "CAP1",
-    title = "CAP1 vs temperature fluctuations with different frequencies"
-  )
-
-p_cap1_T
-
-#ggsave("~/Desktop/JP/Papers_in_progress/JP_Dana_Microbial_time_series/Manuscript/Figures/Fig_S8.pdf", plot = p_cap1_T, width = 10, height = 8)
-
-
-
-
-
-
+## THE END
+ 
